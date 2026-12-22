@@ -41,6 +41,7 @@ $keys = [
     "SERVER_COULD_NOT_START" => "The server did not start. Please try again later.",
     "SERVER_COULD_NOT_RESTART" => "The server did not restart. Please try again later.",
     "SERVER_COULD_NOT_STOP" => "The server did not stop. Please try again later.",
+    "SERVER_EXITED" => "Your program did not keep running. If you have not uploaded it yet, upload it in the control panel first. Otherwise, check the console for errors.",
     "ACTION_NOT_FOUND" => "Action not found.",
     "STATUS_INSTALLING" => "Your server is being installed. This takes a few minutes.",
     "STATUS_RESTORING" => "A backup is being restored. The server cannot be used until it is done.",

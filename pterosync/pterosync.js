@@ -137,6 +137,8 @@ function sendRequest($button, url, type) {
     const stabilizationPeriod = type === 'start' ? 1 : 8000;
     const startedAt = Date.now();
     let stateSince = null;
+    let offlineSince = null;
+    $('#ptero-power-message').hide();
     $button.html('<i class="fas fa-spinner fa-spin"></i>').prop('disabled', true);
 
     const finish = function (state) {
@@ -159,11 +161,19 @@ function sendRequest($button, url, type) {
                 } else {
                     stateSince = null;
                 }
+                // 啟動後持續離線，代表程式沒有啟動或已經結束，不必等到逾時。
+                if ((type === 'start' || type === 'restart') && data.state === 'offline') {
+                    if (!offlineSince) offlineSince = Date.now();
+                } else {
+                    offlineSince = null;
+                }
+                const exited = offlineSince !== null && Date.now() - offlineSince > 12000;
                 // 超過兩分鐘仍未完成就停止等待，讓客戶可以重新操作，包含強制停止。
                 const timeout = Date.now() - startedAt > 120000;
-                if (stopped || running || timeout) {
+                if (stopped || running || exited || timeout) {
                     clearInterval(interval);
                     finish(data.state);
+                    if (exited) $('#ptero-power-message').text(pteroSync.lang.exited).show();
                 } else if (data.state === 'stopping' && type !== 'kill') {
                     pteroSyncBusy = false;
                     disableButtons(data.state);
@@ -276,6 +286,17 @@ $(document).ready(function () {
 
     // 以 Email 驗證碼綁定既有的面板帳號
     const $link = $('#ptero-link');
+    // 記住寄送時間，頁面重新整理後仍顯示輸入欄位（驗證碼 15 分鐘內有效）
+    const linkKey = 'pterosync-link-' + $link.data('confirm-url');
+    const linkStore = function (value) {
+        try {
+            if (value === undefined) return Number(sessionStorage.getItem(linkKey));
+            sessionStorage.setItem(linkKey, value);
+        } catch (e) {
+            return 0;
+        }
+    };
+    if ($link.length && Date.now() - linkStore() < 15 * 60000) $('#ptero-link-form').show();
     const linkRequest = function ($button, url, data, done) {
         $button.prop('disabled', true);
         const show = (type, text) => $('#ptero-link-message').attr('class', 'mt-3 alert alert-' + type).text(text);
@@ -290,6 +311,7 @@ $(document).ready(function () {
     $('#ptero-link-send').on('click', function () {
         const $button = $(this);
         linkRequest($button, $link.data('request-url'), {}, function () {
+            linkStore(Date.now());
             $('#ptero-link-form').show();
             $('#ptero-link-code').val('').trigger('focus');
             setTimeout(() => $button.prop('disabled', false), 60000);
@@ -298,6 +320,7 @@ $(document).ready(function () {
     $('#ptero-link-form').on('submit', function (e) {
         e.preventDefault();
         linkRequest($(this).find('button'), $link.data('confirm-url'), {code: $('#ptero-link-code').val()}, function () {
+            linkStore(0);
             setTimeout(() => location.reload(), 1500);
         });
     });
@@ -313,7 +336,8 @@ $(document).ready(function () {
     const waiting = pteroSync.status === 'installing' || pteroSync.status === 'restoring_backup';
     if (waiting || (pteroSync.status === '' && pteroSync.usage)) {
         setInterval(function () {
-            if (document.hidden || pteroSyncBusy) return;
+            // 客戶正在輸入驗證碼時不重新整理，以免清掉內容
+            if (document.hidden || pteroSyncBusy || $('#ptero-link-code').is(':focus') || $('#ptero-link-code').val()) return;
             $.post(pteroSync.stateUrl, function (data) {
                 if (data.status !== pteroSync.status) {
                     location.reload();

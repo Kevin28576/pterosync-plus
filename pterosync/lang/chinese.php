@@ -41,6 +41,7 @@ $keys = [
     "SERVER_COULD_NOT_START" => "伺服器沒有啟動成功，請稍後再試。",
     "SERVER_COULD_NOT_RESTART" => "伺服器沒有重新啟動成功，請稍後再試。",
     "SERVER_COULD_NOT_STOP" => "伺服器沒有停止成功，請稍後再試。",
+    "SERVER_EXITED" => "程式沒有持續執行。如果還沒上傳程式，請先到控制面板上傳；已經上傳的話，請查看主控台的錯誤訊息。",
     "ACTION_NOT_FOUND" => "找不到這個操作。",
     "STATUS_INSTALLING" => "伺服器安裝中，大約需要幾分鐘。",
     "STATUS_RESTORING" => "正在還原備份，還原期間無法操作伺服器。",

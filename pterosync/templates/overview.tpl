@@ -138,6 +138,7 @@
                     data-action="kill" data-url="{$killUrl}" data-confirm="{$LANG.SERVER_KILL_PANEL_CONFIRM_MESSAGE}">
                 <i class="fas fa-times"></i> {$LANG.SERVER_KILL_PANEL}
             </button>
+            <div id="ptero-power-message" class="alert alert-warning mt-3" role="status" style="display: none;"></div>
             {if $ftpDetails['host'] != ''}
             <button type="button" class="btn btn-info mt-2" data-toggle="modal" data-target="#ftpDetails">
                 <i class="fas fa-file-upload"></i>
@@ -205,6 +206,7 @@
             usage: {if $showResourceUsage}{$resourceUsageJson nofilter}{else}null{/if},
             lang: {
                 failed: "{$LANG.REQUEST_FAILED|escape:'javascript'}",
+                exited: "{$LANG.SERVER_EXITED|escape:'javascript'}",
                 unlimited: "{$LANG.USAGE_UNLIMITED|escape:'javascript'}",
                 serverName: "{$LANG.QUERY_SERVER_NAME|escape:'javascript'}",
                 status: "{$LANG.QUERY_STATUS|escape:'javascript'}",
