@@ -839,7 +839,7 @@ function pterosync_ChangePackage(array $params)
             $updateData['feature_limits'] = array_merge($updateData['feature_limits'], $feature_limits);
         }
 
-        $updateResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/build?include=allocations', $updateData, 'PATCH');
+        $updateResult = pteroSyncUpdateServer($params, $serverId, 'build?include=allocations', $updateData);
         if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器資源，錯誤代碼：' . $updateResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
         $allocation = $updateResult['attributes']['allocation'];
         $serverAllocations = $updateResult['attributes']['relationships']['allocations']['data'];
@@ -851,47 +851,13 @@ function pterosync_ChangePackage(array $params)
         $eggData = pteroSyncApplicationApi($params, 'nests/' . $nestId . '/eggs/' . $eggId . '?include=variables');
         if ($eggData['status_code'] !== 200) throw new Exception('無法讀取 Egg 資料，錯誤代碼：' . $eggData['status_code'] . '。原因請看模組紀錄（Module Log）。');
 
-        $default_variables = pteroSyncGetOption($params, 'default_variables');
-        $default_variables = json_decode($default_variables, true);
-        $environment = [];
-        foreach ($eggData['attributes']['relationships']['variables']['data'] as $key => $val) {
-            $attr = $val['attributes'];
-            $var = $attr['env_variable'];
-            $default = $attr['default_value'];
-            $friendlyName = pteroSyncGetOption($params, $attr['name']);
-            $envName = pteroSyncGetOption($params, $attr['env_variable']);
-
-            if (isset($friendlyName)) {
-                $environment[$var] = "" . $friendlyName . "";
-            } elseif (isset($envName)) {
-                $environment[$var] = "" . $envName . "";
-            } elseif (isset($default_variables[$var]) && !in_array($default_variables[$var], PteroSyncInstance::get()->dynamic_variables)) {
-                $environment[$var] = "" . $default_variables[$var] . "";
-            } else {
-                $environment[$var] = "" . $default . "";
-            }
+        $startupData = pteroSyncUpgradeStartup($params, $serverData, (int)$eggId, $eggData['attributes']);
+        if ($startupData) {
+            $updateResult = pteroSyncUpdateServer($params, $serverId, 'startup', $startupData);
+            if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器啟動設定，錯誤代碼：' . $updateResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
         }
 
-
-        $image = pteroSyncGetOption($params, 'image', $eggData['attributes']['docker_image']);
-        $startup = pteroSyncGetOption($params, 'startup', $eggData['attributes']['startup']);
-        $updateData = [
-            'environment' => $environment,
-            'startup' => $startup,
-            'egg' => (int)$eggId,
-            'image' => $image,
-            'skip_scripts' => false,
-        ];
-        $updateResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/startup', $updateData, 'PATCH');
-        if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器啟動設定，錯誤代碼：' . $updateResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
-
-        if ($eggId !== $serverData['egg']) {
-            //TODO Option to re install the egg
-            //TODO what if the egg id is not same ?
-            //TOOD should we looking for new ports ?
-            //TOOD what should we do ?
-            //pteroSyncApplicationApi($params, 'servers/' . $serverId . '/reinstall', [], 'POST');
-        }
+        pteroSyncRenameUpgradedServer($params, $serverData);
 
         $_SERVER_ID = $serverData['uuid'];
         $customFieldId = pteroSyncGetCustomFieldId($params);

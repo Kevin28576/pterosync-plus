@@ -651,6 +651,100 @@ function pteroSyncConfirmLinkCode($params, $serverData, $serverState)
     pteroSyncreturnJsonMessage('LINK_DONE');
 }
 
+/**
+ * 變更方案時更新伺服器。面板的回應包含客戶填寫的變數（例如 Git Token），因此只在失敗時記錄錯誤內容。
+ */
+function pteroSyncUpdateServer(array $params, $serverId, string $endpoint, array $data): array
+{
+    $result = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/' . $endpoint, $data, 'PATCH', true);
+    if ($result['status_code'] !== 200) {
+        pteroSyncLog('變更方案失敗', 'servers/' . $serverId . '/' . $endpoint, [
+            'status_code' => $result['status_code'],
+            'errors' => $result['errors'] ?? [],
+        ]);
+    }
+    return $result;
+}
+
+/**
+ * 變更方案後的啟動設定；不需要更新時回傳 null。
+ * 執行環境（Egg）相同時，保留客戶目前的變數、映像檔與啟動指令；執行環境不同時，改用新環境的預設值。
+ */
+function pteroSyncUpgradeStartup(array $params, array $serverData, int $eggId, array $egg): ?array
+{
+    $sameEgg = $eggId === (int)$serverData['egg'];
+    $container = $serverData['container'];
+    $purchased = fn($key) => ($params['configoptions'][$key] ?? '') !== '' ? (string)$params['configoptions'][$key] : null;
+
+    $defaults = json_decode((string)pteroSyncGetOption($params, 'default_variables'), true);
+    $defaults = array_filter(is_array($defaults) ? $defaults : [], function ($value) {
+        return !in_array($value, PteroSyncInstance::get()->dynamic_variables);
+    });
+
+    $environment = [];
+    foreach ($egg['relationships']['variables']['data'] as $variable) {
+        $attr = $variable['attributes'];
+        $name = $attr['env_variable'];
+
+        if ($sameEgg && array_key_exists($name, $container['environment'])) {
+            // 客戶加購的選項優先；客戶不能自行修改的變數，才使用新方案的設定。
+            $value = $purchased($attr['name']) ?? $purchased($name);
+            if ($value === null && !($attr['user_editable'] ?? true)) $value = $defaults[$name] ?? null;
+            $environment[$name] = (string)($value ?? $container['environment'][$name]);
+            continue;
+        }
+
+        $environment[$name] = (string)(pteroSyncGetOption($params, $attr['name'])
+            ?? pteroSyncGetOption($params, $name)
+            ?? $defaults[$name]
+            ?? $attr['default_value']);
+    }
+
+    $image = $sameEgg
+        ? ($purchased('image') ?? $container['image'])
+        : pteroSyncGetOption($params, 'image', $egg['docker_image']);
+    $startup = pteroSyncGetOption($params, 'startup', $sameEgg ? $container['startup_command'] : $egg['startup']);
+
+    if ($sameEgg && $image === $container['image'] && $startup === $container['startup_command']) {
+        $changed = array_filter($environment, function ($value, $name) use ($container) {
+            return !array_key_exists($name, $container['environment']) || (string)$container['environment'][$name] !== $value;
+        }, ARRAY_FILTER_USE_BOTH);
+        if (!$changed) return null;
+    }
+
+    return [
+        'environment' => $environment,
+        'startup' => $startup,
+        'egg' => $eggId,
+        'image' => $image,
+        'skip_scripts' => false,
+    ];
+}
+
+/**
+ * 伺服器仍使用某個方案的預設名稱時，改成新方案的名稱；客戶自行取的名稱不變。
+ * 名稱更新失敗不影響變更方案的結果，原因會寫入模組紀錄。
+ */
+function pteroSyncRenameUpgradedServer(array $params, array $serverData): void
+{
+    $field = 'configoption' . (array_search('server_name', pterosync_ConfigKeys(), true) + 1);
+    $name = trim((string)($params[$field] ?? ''));
+    if ($name === '' || $name === $serverData['name']) return;
+
+    $planNames = [];
+    foreach (Capsule::table('tblproducts')->where('servertype', 'pterosync')->pluck($field) as $planName) {
+        $planNames[] = trim((string)$planName);
+    }
+    if (!in_array($serverData['name'], $planNames, true)) return;
+
+    pteroSyncUpdateServer($params, $serverData['id'], 'details', [
+        'name' => $name,
+        'user' => $serverData['user'],
+        'external_id' => $serverData['external_id'],
+        'description' => $serverData['description'] ?? '',
+    ]);
+}
+
 function pteroSyncGetServerVariables(array $params, $serverId)
 {
     $data = pteroSyncClientApi($params, 'servers/' . $serverId . '/startup', [], 'GET', true);
