@@ -8,6 +8,7 @@
   "show_resource_usage": true,
   "enable_client_area_password_changer": true,
   "enable_client_self_link": true,
+  "panel_language": "zh",
   "enable_whmcs_user_sync": false,
   "use_alias_ip": false,
   "allow_startup_edit": false,

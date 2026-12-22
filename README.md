@@ -100,6 +100,7 @@ Application API 金鑰需要的權限：Users、Servers 為讀寫；Nodes、Allo
 | `swap_as_gb` | `false` | 商品的 Swap 以 GB 計算，`false` 為 MB |
 | `show_server_information` | `false` | 只對商品設定為顯示 IP 的服務有效。在客戶頁面顯示遊戲狀態與玩家人數，會向第三方服務 `api.gamecms.org` 查詢 |
 | `show_resource_usage` | `true` | 在客戶頁面顯示 CPU、記憶體與磁碟用量，約每 15 秒更新 |
+| `panel_language` | `zh` | 新建面板帳號的介面語言，填面板 `resources/lang` 底下的資料夾名稱；留空則使用面板的預設值 |
 | `enable_client_self_link` | `true` | 允許客戶以 Email 驗證碼綁定既有的面板帳號 |
 | `enable_client_area_password_changer` | `true` | 允許客戶在客戶中心修改面板密碼 |
 | `enable_whmcs_user_sync` | `false` | 同步 WHMCS 的客戶資料與密碼到面板，本版未驗證，建議維持關閉 |

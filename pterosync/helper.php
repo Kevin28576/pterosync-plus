@@ -14,6 +14,8 @@ class PteroSyncInstance
     public $api_timeout = 20;
     public $enable_client_area_password_changer = true;
     public $enable_client_self_link = true;
+    // 新面板帳號的介面語言，例如 zh；留空則使用面板的預設值。
+    public $panel_language = '';
     public $enable_whmcs_user_sync = false;
 
     public $allow_startup_edit = false;
@@ -192,7 +194,7 @@ class PteroSyncInstance
             }
 
             // 面板已有相同 Email 的帳號時，新伺服器照常放進該帳號，但不在這裡綁定（external_id）。
-            // Email 相同不代表是本人，而綁定後就能重設面板密碼，因此由管理員在後台按「綁定面板帳號」。
+            // Email 相同不代表是本人，而綁定後就能重設面板密碼，因此要由客戶驗證 Email，或由管理員在後台按「綁定面板帳號」。
             if ($userResult['status_code'] !== 200) return $userResult;
             foreach ($userResult['data'] as $value) {
                 if (strtolower($value['attributes']['email']) === strtolower($client['email'])) {
@@ -249,6 +251,9 @@ class PteroSyncInstance
         ];
         if (isset($client['password'])) {
             $arr['password'] = $client['password'];
+        }
+        if ($this->panel_language !== '') {
+            $arr['language'] = $this->panel_language;
         }
         return pteroSyncApplicationApi($params, 'users', $arr, 'POST');
     }
