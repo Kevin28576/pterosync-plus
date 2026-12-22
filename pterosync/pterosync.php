@@ -425,7 +425,7 @@ function pterosync_CreateAccount(array $params)
 {
 
     try {
-        PteroSyncInstance::get()->service_id = $params['serviceid'];
+        PteroSyncInstance::get()->service_id = pteroSyncExternalId($params);
         $portsJson = pteroSyncGetOption($params, 'ports_ranges');
         $portsJson = trim($portsJson);
         $portsArray = [];
@@ -496,7 +496,7 @@ function pterosync_CreateAccount(array $params)
             }
         }
 
-        $id = (string)$params['serviceid'];
+        $id = pteroSyncExternalId($params);
         $name = pteroSyncGetOption($params, 'server_name', pteroSyncGenerateUsername() . '_' . $id);
         [$memory, $swap, $disk] = pteroSyncGetMemorySwapAndDisk($params);
 
@@ -562,7 +562,7 @@ function pterosync_CreateAccount(array $params)
             ],
             'environment' => $environment,
             'start_on_completion' => true,
-            'external_id' => (string)$params['serviceid'],
+            'external_id' => pteroSyncExternalId($params),
         ];
 
         $feature_limits = pteroSyncGetOption($params, 'feature_limits');
@@ -685,10 +685,7 @@ function pterosync_CreateAccount(array $params)
         unset($params['password']);
         pteroSync_updateServerDomain($params);
         pteroSyncUpdateCustomField($params, $customFieldId, $_SERVER_ID);
-        Capsule::table('tblhosting')->where('id', $params['serviceid'])->update([
-            'username' => '',
-            'password' => '',
-        ]);
+        pteroSyncClearServiceLogin($params);
 
     } catch (Exception $err) {
         return $err->getMessage();
@@ -776,10 +773,7 @@ function pterosync_ChangePassword(array $params)
         if ($updateResult['status_code'] !== 200) throw new Exception('無法修改密碼，錯誤代碼：' . $updateResult['status_code']);
 
         unset($params['password']);
-        Capsule::table('tblhosting')->where('id', $params['serviceid'])->update([
-            'username' => '',
-            'password' => '',
-        ]);
+        pteroSyncClearServiceLogin($params);
     } catch (Exception $err) {
         return $err->getMessage();
     }
@@ -988,7 +982,7 @@ function pterosync_ClientArea(array $params)
     try {
         $isAdmin = $_SESSION['adminid'] ?? 0;
         $hostname = pteroSyncGetHostname($params);
-        $serverId = $params['customfields']['UUID (Server ID)'];
+        $serverId = pteroSyncIsAddon($params) ? '' : ($params['customfields']['UUID (Server ID)'] ?? '');
         $serverStatusType = pteroSyncGetOption($params, 'hide_server_status');
         $allowServerConfigurationEdit = pteroSyncGetOption($params, 'allow_server_configuration_edit');
         $allowStartUpEdit = false;
@@ -1055,6 +1049,11 @@ function pterosync_ClientArea(array $params)
             $serverId = $serverData['uuid'];
             $customFieldId = pteroSyncGetCustomFieldId($params);
             pteroSyncUpdateCustomField($params, $customFieldId, $serverData['uuid']);
+        }
+
+        // 附加服務沒有自己的 domain 欄位，直接使用面板上的 IP 與連接埠，避免顯示成主服務的位址。
+        if (pteroSyncIsAddon($params)) {
+            $params['domain'] = PteroSyncInstance::get()->server_ip . ':' . PteroSyncInstance::get()->server_port;
         }
 
         // Update server IP if empty

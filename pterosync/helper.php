@@ -381,12 +381,41 @@ function pteroSyncGetMemorySwapAndDisk($params)
     return [$memory, $swap, $disk];
 }
 
+/**
+ * 這次操作的對象是否為附加服務（Product Addon）。addonId 為 tblhostingaddons.id。
+ */
+function pteroSyncIsAddon(array $params): bool
+{
+    return (int)($params['addonId'] ?? 0) > 0;
+}
+
+/**
+ * 面板伺服器的 external_id：一般服務為「服務編號」，附加服務為「服務編號.附加服務編號」。
+ */
+function pteroSyncExternalId(array $params): string
+{
+    $id = (string)$params['serviceid'];
+    return pteroSyncIsAddon($params) ? $id . '.' . (int)$params['addonId'] : $id;
+}
+
+/**
+ * 清除 WHMCS 保存的服務帳密。附加服務不可清除主服務的資料。
+ */
+function pteroSyncClearServiceLogin(array $params): void
+{
+    if (pteroSyncIsAddon($params)) return;
+    Capsule::table('tblhosting')->where('id', $params['serviceid'])->update([
+        'username' => '',
+        'password' => '',
+    ]);
+}
+
 function pteroSyncGetServer(array $params, $raw = false, $include = false)
 {
     if ($include) {
         $include = '?include=' . $include;
     }
-    $serverResult = pteroSyncApplicationApi($params, 'servers/external/' . $params['serviceid'] . $include, [], 'GET', true);
+    $serverResult = pteroSyncApplicationApi($params, 'servers/external/' . pteroSyncExternalId($params) . $include, [], 'GET', true);
 
     if ($serverResult['status_code'] === 200) {
         if ($raw) return $serverResult['attributes'];
@@ -707,6 +736,8 @@ function pteroSyncfindPorts($ports, $ips)
 
 function pteroSyncGetCustomFieldId($params)
 {
+    // 自訂欄位屬於主商品，附加服務以 external_id 對應伺服器即可。
+    if (pteroSyncIsAddon($params)) return 0;
     $customFieldExists = Capsule::table('tblcustomfields')
         ->where('relid', $params['packageid'])
         ->where('fieldname', 'UUID (Server ID)')
@@ -730,6 +761,7 @@ function pteroSyncGetCustomFieldId($params)
 
 function pteroSyncUpdateCustomField($params, $customFieldId, $serverId)
 {
+    if (pteroSyncIsAddon($params)) return;
     Capsule::table('tblcustomfieldsvalues')
         ->updateOrInsert(
             ['fieldid' => $customFieldId, 'relid' => $params['serviceid']],
@@ -937,6 +969,7 @@ function pteroSyncGenerateServerStatusArray($server, $serverStatusType)
 
 function pteroSync_updateServerDomain($params)
 {
+    if (pteroSyncIsAddon($params)) return;
     try {
         $serverIp = PteroSyncInstance::get()->server_ip;
         $serverPort = PteroSyncInstance::get()->server_port;
