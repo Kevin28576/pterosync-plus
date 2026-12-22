@@ -260,6 +260,48 @@ $(document).ready(function () {
     disableButtons(pteroSync.state, true);
     updateUsage(pteroSync.usage);
 
+    // 切換到佈景的「變更密碼」分頁；佈景沒有這個分頁時隱藏按鈕
+    const $setPassword = $('#ptero-set-password');
+    if (!$('#tabChangepw').length) $setPassword.hide();
+    $setPassword.on('click', function (e) {
+        const $tab = $('a[href$="#tabChangepw"]').not(this).first();
+        if (!$tab.length) return;
+        e.preventDefault();
+        $tab[0].click();
+        setTimeout(function () {
+            document.getElementById('tabChangepw').scrollIntoView({block: 'center'});
+            $('#tabChangepw input[type="password"]').first().trigger('focus');
+        }, 300);
+    });
+
+    // 以 Email 驗證碼綁定既有的面板帳號
+    const $link = $('#ptero-link');
+    const linkRequest = function ($button, url, data, done) {
+        $button.prop('disabled', true);
+        const show = (type, text) => $('#ptero-link-message').attr('class', 'mt-3 alert alert-' + type).text(text);
+        $.post(url, Object.assign({pterosync_token: pteroSync.token}, data)).done(function (response) {
+            show('success', response.message);
+            done();
+        }).fail(function (response) {
+            show('danger', (response.responseJSON && response.responseJSON.message) || pteroSync.lang.failed);
+            $button.prop('disabled', false);
+        });
+    };
+    $('#ptero-link-send').on('click', function () {
+        const $button = $(this);
+        linkRequest($button, $link.data('request-url'), {}, function () {
+            $('#ptero-link-form').show();
+            $('#ptero-link-code').val('').trigger('focus');
+            setTimeout(() => $button.prop('disabled', false), 60000);
+        });
+    });
+    $('#ptero-link-form').on('submit', function (e) {
+        e.preventDefault();
+        linkRequest($(this).find('button'), $link.data('confirm-url'), {code: $('#ptero-link-code').val()}, function () {
+            setTimeout(() => location.reload(), 1500);
+        });
+    });
+
     $('.ptero-power').on('click', function () {
         const $button = $(this);
         if (confirm($button.data('confirm'))) {

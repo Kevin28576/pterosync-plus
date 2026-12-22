@@ -766,7 +766,7 @@ function pterosync_ChangePassword(array $params)
         $accountState = pteroSyncAccountState($params, $userResult['attributes']);
         if ($accountState === 'admin') throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡修改密碼，請聯絡客服。');
         if ($accountState !== 'linked') {
-            throw new Exception($_LANG['PANEL_ACCOUNT_NOT_LINKED'] ?? '這個面板帳號尚未綁定到你的客戶帳號，請聯絡客服。');
+            throw new Exception($_LANG['PANEL_ACCOUNT_LINK_FIRST'] ?? '這個面板帳號尚未綁定，請先回到這個服務的總覽頁面完成綁定。');
         }
 
         $updateResult = pteroSyncApplicationApi($params, 'users/' . $serverData['user'], [
@@ -1077,6 +1077,8 @@ function pterosync_ClientArea(array $params)
                 'killServer' => 'pteroSyncKillServer',
                 'saveServerVariables' => 'pteroSyncSaveServerVariables',
                 'saveServerStartup' => 'pteroSyncSaveServerStartup',
+                'requestLinkCode' => 'pteroSyncRequestLinkCode',
+                'confirmLinkCode' => 'pteroSyncConfirmLinkCode',
                 'getState', 'getFtpDetails' => 'pteroSyncServerState',
                 default => false,
             };
@@ -1132,6 +1134,9 @@ function pterosync_ClientArea(array $params)
             'accountState' => $accountState,
             // 未確認本人前，不顯示既有面板帳號的使用者名稱。
             'panelUsername' => $accountState === 'linked' ? $userAttributes['username'] : '',
+            'panelEmail' => $accountState === 'linked' ? $userAttributes['email'] : '',
+            'canSelfLink' => pteroSyncCanSelfLink($params, $userAttributes),
+            'clientEmail' => $params['clientsdetails']['email'] ?? '',
             'canChangePassword' => $accountState === 'linked' && PteroSyncInstance::get()->enable_client_area_password_changer === true,
             'showResourceUsage' => (bool)PteroSyncInstance::get()->show_resource_usage,
             'resourceUsageJson' => json_encode($params['resourceUsage']),
@@ -1142,6 +1147,8 @@ function pterosync_ClientArea(array $params)
             'rebootUrl' => $actionUrl . '&modop=custom&a=restartServer',
             'stopUrl' => $actionUrl . '&modop=custom&a=stopServer',
             'killUrl' => $actionUrl . '&modop=custom&a=killServer',
+            'requestLinkUrl' => $actionUrl . '&modop=custom&a=requestLinkCode',
+            'confirmLinkUrl' => $actionUrl . '&modop=custom&a=confirmLinkCode',
             'ftpDetails' => [
                 'username' => $accountState === 'linked' ? $userAttributes['username'] . '.' . $serverData['identifier'] : '',
                 'host' => 'sftp://' . $nodeAttributes['fqdn'] . ':' . $nodeAttributes['daemon_sftp']

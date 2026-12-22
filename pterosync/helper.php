@@ -13,6 +13,7 @@ class PteroSyncInstance
     public $show_resource_usage = true;
     public $api_timeout = 20;
     public $enable_client_area_password_changer = true;
+    public $enable_client_self_link = true;
     public $enable_whmcs_user_sync = false;
 
     public $allow_startup_edit = false;
@@ -483,6 +484,166 @@ function pteroSyncRequireCsrf(): void
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($sent) || !hash_equals(pteroSyncCsrfToken(), $sent)) {
         pteroSyncreturnJsonMessage('INVALID_TOKEN', 403);
     }
+}
+
+/**
+ * 客戶能否自行綁定：既有面板帳號的 Email 要和 WHMCS 客戶相同，且沒有綁定到另一位仍存在的客戶。
+ */
+function pteroSyncCanSelfLink(array $params, array $userAttributes): bool
+{
+    if (PteroSyncInstance::get()->enable_client_self_link !== true) return false;
+    if (pteroSyncAccountState($params, $userAttributes) !== 'unlinked') return false;
+
+    $email = strtolower((string)($params['clientsdetails']['email'] ?? ''));
+    if ($email === '' || $email !== strtolower((string)($userAttributes['email'] ?? ''))) return false;
+
+    $owner = (string)($userAttributes['external_id'] ?? '');
+    return !ctype_digit($owner) || !Capsule::table('tblclients')->where('id', (int)$owner)->first();
+}
+
+/**
+ * 讀取綁定驗證紀錄。以面板帳號為單位，換瀏覽器或換客戶帳號都不能重新計算次數。
+ */
+function pteroSyncLinkRecord(string $name): array
+{
+    $row = Capsule::table('tbltransientdata')->where('name', $name)->orderBy('id')->first();
+    $data = $row ? json_decode($row->data, true) : null;
+    return [$row, is_array($data) ? $data : []];
+}
+
+/**
+ * 寫入紀錄。只有資料和讀取時相同才會成功，避免同時送出多個請求來繞過次數限制。
+ */
+function pteroSyncSaveLinkRecord(string $name, ?object $row, array $data): bool
+{
+    $values = ['data' => json_encode($data), 'expires' => time() + 86400];
+    if ($row) {
+        return Capsule::table('tbltransientdata')->where('id', $row->id)->where('data', $row->data)->update($values) === 1;
+    }
+
+    $id = Capsule::table('tbltransientdata')->insertGetId(['name' => $name] + $values);
+    if ((int)Capsule::table('tbltransientdata')->where('name', $name)->orderBy('id')->first()->id === (int)$id) return true;
+    Capsule::table('tbltransientdata')->where('id', $id)->delete();
+    return false;
+}
+
+/**
+ * 寄出綁定驗證碼。
+ *
+ * WHMCS 客戶可以在客戶中心看到寄給自己的信件，也能新增收取副本的聯絡人。
+ * 驗證碼必須只出現在信箱裡，才能證明客戶擁有這個 Email，所以不留下郵件紀錄，也不寄副本；
+ * 無法確認這兩點時視為失敗，呼叫端會讓驗證碼失效。
+ */
+function pteroSyncSendLinkCode(array $params, string $code): bool
+{
+    global $_LANG;
+
+    $clientId = (int)($params['clientsdetails']['client_id'] ?? $params['userid']);
+    $email = strtolower($params['clientsdetails']['email']);
+    $sent = null;
+    $active = true;
+
+    add_hook('PreEmailSendReduceRecipients', 1, function () use (&$active) {
+        if ($active) return ['cc' => [], 'bcc' => []];
+    });
+    add_hook('EmailPreLog', 1, function ($vars) use (&$active, &$sent, $code) {
+        if (!$active || !str_contains((string)($vars['message'] ?? ''), $code)) return;
+        $sent = $vars;
+        return ['abortLogging' => true];
+    });
+
+    $result = localAPI('SendEmail', [
+        'customtype' => 'product',
+        'id' => $params['serviceid'],
+        'customsubject' => $_LANG['LINK_EMAIL_SUBJECT'],
+        'custommessage' => '<p>' . $_LANG['LINK_EMAIL_INTRO'] . '</p><p style="font-size:24px"><strong>' . $code . '</strong></p><p>' . $_LANG['LINK_EMAIL_WARNING'] . '</p>',
+    ]);
+    $active = false;
+
+    $logged = Capsule::table('tblemails')->where('userid', $clientId)->where('message', 'like', '%' . $code . '%')->delete();
+    $problem = '';
+    if (($result['result'] ?? '') !== 'success') {
+        $problem = '寄信失敗：' . ($result['message'] ?? '');
+    } elseif ($logged) {
+        $problem = '驗證信被寫入郵件紀錄，已刪除';
+    } elseif ($sent === null) {
+        $problem = '無法確認驗證信的收件人';
+    } elseif (!str_contains(strtolower((string)$sent['to']), $email) || str_contains((string)$sent['to'], ',')) {
+        $problem = '收件人與客戶 Email 不同';
+    } else {
+        $copies = strtolower(($sent['cc'] ?? '') . ',' . ($sent['bcc'] ?? ''));
+        foreach (Capsule::table('tblcontacts')->where('userid', $clientId)->pluck('email') as $contact) {
+            if ($contact !== '' && str_contains($copies, strtolower($contact))) $problem = '驗證信會寄副本給聯絡人';
+        }
+    }
+
+    if ($problem !== '') {
+        logModuleCall('PteroSync-WHMCS', '寄送綁定驗證碼', ['serviceid' => $params['serviceid']], $problem);
+    }
+    return $problem === '';
+}
+
+function pteroSyncRequestLinkCode($params, $serverData, $serverState)
+{
+    $user = $serverData['relationships']['user']['attributes'];
+    if (!pteroSyncCanSelfLink($params, $user)) pteroSyncreturnJsonMessage('LINK_NOT_ALLOWED', 403);
+
+    $name = 'pterosync_link_' . $user['id'];
+    [$row, $record] = pteroSyncLinkRecord($name);
+    $now = time();
+    $history = array_values(array_filter($record['sent'] ?? [], fn($time) => $time > $now - 86400));
+    if ($history && end($history) > $now - 60) pteroSyncreturnJsonMessage('LINK_WAIT', 429);
+    if (count($history) >= 5) pteroSyncreturnJsonMessage('LINK_LIMIT', 429);
+
+    $code = str_pad((string)random_int(0, 99999999), 8, '0', STR_PAD_LEFT);
+    $history[] = $now;
+    $record = [
+        'hash' => password_hash($code, PASSWORD_DEFAULT),
+        'client' => (string)($params['clientsdetails']['client_id'] ?? $params['userid']),
+        'email' => strtolower($params['clientsdetails']['email']),
+        'tries' => 0,
+        'sent' => $history,
+    ];
+    if (!pteroSyncSaveLinkRecord($name, $row, $record)) pteroSyncreturnJsonMessage('LINK_WAIT', 429);
+
+    if (!pteroSyncSendLinkCode($params, $code)) {
+        [$row, $record] = pteroSyncLinkRecord($name);
+        $record['hash'] = '';
+        pteroSyncSaveLinkRecord($name, $row, $record);
+        pteroSyncreturnJsonMessage('LINK_SEND_FAILED', 502);
+    }
+    pteroSyncreturnJsonMessage('LINK_CODE_SENT');
+}
+
+function pteroSyncConfirmLinkCode($params, $serverData, $serverState)
+{
+    $user = $serverData['relationships']['user']['attributes'];
+    if (!pteroSyncCanSelfLink($params, $user)) pteroSyncreturnJsonMessage('LINK_NOT_ALLOWED', 403);
+
+    $code = is_string($_POST['code'] ?? null) ? preg_replace('/\s+/', '', $_POST['code']) : '';
+    if (!preg_match('/^\d{8}$/', $code)) pteroSyncreturnJsonMessage('LINK_CODE_INVALID', 400);
+
+    $name = 'pterosync_link_' . $user['id'];
+    [$row, $record] = pteroSyncLinkRecord($name);
+    if (!$row || empty($record['hash']) || $record['tries'] >= 5 || end($record['sent']) < time() - 900
+        || $record['client'] !== (string)($params['clientsdetails']['client_id'] ?? $params['userid'])
+        || $record['email'] !== strtolower($params['clientsdetails']['email'])) {
+        pteroSyncreturnJsonMessage('LINK_CODE_EXPIRED', 400);
+    }
+
+    // 先記錄次數再比對；驗證碼正確時一併作廢，只能使用一次。
+    $record['tries']++;
+    $valid = password_verify($code, $record['hash']);
+    if ($valid) $record['hash'] = '';
+    if (!pteroSyncSaveLinkRecord($name, $row, $record)) pteroSyncreturnJsonMessage('REQUEST_FAILED', 409);
+    if (!$valid) pteroSyncreturnJsonMessage('LINK_CODE_INVALID', 400);
+
+    $result = pterosync_LinkPanelAccount($params);
+    if ($result !== 'success') {
+        logModuleCall('PteroSync-WHMCS', '客戶自行綁定失敗', ['serviceid' => $params['serviceid']], $result);
+        pteroSyncreturnJsonMessage('PANEL_UNAVAILABLE', 502);
+    }
+    pteroSyncreturnJsonMessage('LINK_DONE');
 }
 
 function pteroSyncGetServerVariables(array $params, $serverId)

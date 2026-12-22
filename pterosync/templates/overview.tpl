@@ -19,10 +19,32 @@
                 <h4 class="card-title">{$LANG.LOGIN_TITLE}</h4>
                 <p class="mb-2">{$LANG.LOGIN_URL}<a href="{$panelUrl}" target="_blank" rel="noopener">{$panelUrl}</a></p>
                 {if $panelUsername != ''}
-                    <p class="mb-2">{$LANG.LOGIN_USERNAME}<strong>{$panelUsername}</strong></p>
+                    <p class="mb-2">{$LANG.LOGIN_USERNAME}<strong>{$panelUsername}</strong>{if $panelEmail != ''}{$LANG.LOGIN_OR_EMAIL}<strong>{$panelEmail|escape:'html'}</strong>{/if}</p>
                 {/if}
                 {if $canChangePassword}
-                    <p class="mb-0">{$LANG.LOGIN_SET_PASSWORD}</p>
+                    <p>{$LANG.LOGIN_SET_PASSWORD}</p>
+                    <a href="#tabChangepw" class="btn btn-primary" id="ptero-set-password">
+                        <i class="fas fa-key"></i> {$LANG.LOGIN_SET_PASSWORD_BUTTON}
+                    </a>
+                {elseif $canSelfLink}
+                    <div id="ptero-link" data-request-url="{$requestLinkUrl}" data-confirm-url="{$confirmLinkUrl}">
+                        <p>{$LANG.LINK_INTRO}</p>
+                        <p>{$LANG.LINK_SEND_TO}<strong>{$clientEmail|escape:'html'}</strong></p>
+                        <button type="button" class="btn btn-primary" id="ptero-link-send">
+                            <i class="fas fa-envelope"></i> {$LANG.LINK_SEND_BUTTON}
+                        </button>
+                        <form id="ptero-link-form" class="mt-3" style="display: none;">
+                            <label for="ptero-link-code">{$LANG.LINK_CODE_LABEL}</label>
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="ptero-link-code" inputmode="numeric"
+                                       autocomplete="one-time-code" maxlength="12" required>
+                                <div class="input-group-append">
+                                    <button type="submit" class="btn btn-success">{$LANG.LINK_CONFIRM_BUTTON}</button>
+                                </div>
+                            </div>
+                        </form>
+                        <div id="ptero-link-message" class="mt-3" role="status"></div>
+                    </div>
                 {elseif $accountState == 'unlinked'}
                     <p class="mb-0">{$LANG.PANEL_ACCOUNT_NOT_LINKED}</p>
                 {/if}
