@@ -75,6 +75,9 @@ function disableButtons(state, isStable = false) {
     var stopButton = $('#stopButton');
     var killButton = $('#killButton');
 
+    // 停止中會改顯示強制停止按鈕，其他狀態要把停止按鈕顯示回來
+    stopButton.show();
+
     switch (state) {
         case "running":
             startButton.prop('disabled', true);
@@ -110,46 +113,71 @@ function disableButtons(state, isStable = false) {
 }
 
 
-function sendRequest(url, type) {
+// 更新資源用量，limit 為 0 代表不限制
+function updateUsage(usage) {
+    if (!usage) return;
+    const size = mb => mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb + ' MB';
+    const percent = value => value + '%';
+    Object.entries({cpu: percent, memory: size, disk: size}).forEach(function ([name, format]) {
+        const item = usage[name];
+        if (!item) return;
+        const ratio = item.limit > 0 ? Math.min(100, item.used / item.limit * 100) : 0;
+        $('#usage-' + name + '-text').text(format(item.used) + ' / ' + (item.limit > 0 ? format(item.limit) : pteroSync.lang.unlimited));
+        $('#usage-' + name + '-bar').css('width', ratio + '%').toggleClass('bg-danger', ratio >= 90);
+    });
+}
 
-    var $button = $(event.currentTarget);
-    var originalHtml = $button.html();
+let pteroSyncBusy = false;
+
+function sendRequest($button, url, type) {
+    if (pteroSyncBusy) return;
+    pteroSyncBusy = true;
+
+    const originalHtml = $button.html();
+    const stabilizationPeriod = type === 'start' ? 1 : 8000;
+    const startedAt = Date.now();
+    let stateSince = null;
     $button.html('<i class="fas fa-spinner fa-spin"></i>').prop('disabled', true);
 
-    let stateSince = null;
-    let stabilizationPeriod = 8000;
-    if (type === 'start') {
-        stabilizationPeriod = 1;
-    }
+    const finish = function (state) {
+        pteroSyncBusy = false;
+        $button.html(originalHtml).prop('disabled', false);
+        if (state) disableButtons(state, true);
+    };
 
-    $.post(url, function (data) {
+    $.post(url, {pterosync_token: pteroSync.token}, function (data) {
         disableButtons(data.state);
 
         const interval = setInterval(function () {
-            $.post(serverStateUrl, function (data) {
-                if ((type === 'kill' || type === 'stop') && data.state === 'offline') {
-                    clearInterval(interval);
-                    $button.html(originalHtml).prop('disabled', false);
-                    disableButtons(data.state, true);
-                    return;
-                }
+            $.post(pteroSync.stateUrl, function (data) {
+                updateUsage(data.usage);
+                const stopped = (type === 'kill' || type === 'stop') && data.state === 'offline';
+                let running = false;
                 if ((type === 'start' || type === 'restart') && data.state === 'running') {
-                    if (!stateSince) {
-                        stateSince = Date.now();
-                    } else if (Date.now() - stateSince > stabilizationPeriod) {
-                        clearInterval(interval);
-                        $button.html(originalHtml).prop('disabled', false);
-                        disableButtons(data.state, true);
-                    }
-                } else if (data.state !== 'running') {
+                    if (!stateSince) stateSince = Date.now();
+                    running = Date.now() - stateSince > stabilizationPeriod;
+                } else {
                     stateSince = null;
+                }
+                // 超過兩分鐘仍未完成就停止等待，讓客戶可以重新操作，包含強制停止。
+                const timeout = Date.now() - startedAt > 120000;
+                if (stopped || running || timeout) {
+                    clearInterval(interval);
+                    finish(data.state);
+                } else if (data.state === 'stopping' && type !== 'kill') {
+                    pteroSyncBusy = false;
+                    disableButtons(data.state);
                 }
             });
         }, 3000);
-    }).fail(function () {
-        $button.html(originalHtml).prop('disabled', false);
-        alert('操作失敗，請再試一次。');
+    }).fail(function (response) {
+        finish(null);
+        alert((response.responseJSON && response.responseJSON.message) || pteroSync.lang.failed);
     });
+}
+
+function escapeHtml(value) {
+    return $('<div>').text(value).html();
 }
 
 function setGameServerStatus() {
@@ -168,9 +196,9 @@ function setGameServerStatus() {
             .then(data => {
                 document.getElementById('game-server-status').innerHTML = `
                 <ul class="list-group list-group-flush">
-                    ${data.server_name !== '' ? `<li class="list-group-item">伺服器名稱：<strong>${data.server_name}</strong></li>` : ''}
-                    <li class="list-group-item">狀態：<span class="text-success"><i class="fas fa-circle"></i> 線上</span></li>
-                    <li class="list-group-item">玩家人數：<strong>${data.players.online}/${data.players.max}</strong></li>
+                    ${data.server_name !== '' ? `<li class="list-group-item">${pteroSync.lang.serverName}<strong>${escapeHtml(data.server_name)}</strong></li>` : ''}
+                    <li class="list-group-item">${pteroSync.lang.status}<span class="text-success"><i class="fas fa-circle"></i> ${pteroSync.lang.online}</span></li>
+                    <li class="list-group-item">${pteroSync.lang.players}<strong>${escapeHtml(data.players.online)}/${escapeHtml(data.players.max)}</strong></li>
                 </ul>
                 `;
 
@@ -179,7 +207,7 @@ function setGameServerStatus() {
                 console.log('PteroSync 伺服器狀態錯誤', error);
                 document.getElementById('game-server-status').innerHTML = `
                 <ul class="list-group list-group-flush">
-                    <li class="list-group-item">狀態：<span class="text-danger"><i class="fas fa-circle"></i> 離線</span></li>
+                    <li class="list-group-item">${pteroSync.lang.status}<span class="text-danger"><i class="fas fa-circle"></i> ${pteroSync.lang.offline}</span></li>
                 </ul>
             `;
             });
@@ -188,7 +216,7 @@ function setGameServerStatus() {
 
 $(document).ready(function () {
 
-    if (typeof currentState === 'undefined') return;
+    if (typeof pteroSync === 'undefined') return;
 
     $('.save-action-pterosync').on('click', function (e) {
         e.preventDefault();
@@ -229,7 +257,34 @@ $(document).ready(function () {
         });
     });
 
-    disableButtons(currentState, true)
+    disableButtons(pteroSync.state, true);
+    updateUsage(pteroSync.usage);
+
+    $('.ptero-power').on('click', function () {
+        const $button = $(this);
+        if (confirm($button.data('confirm'))) {
+            sendRequest($button, $button.data('url'), $button.data('action'));
+        }
+    });
+
+    // 安裝中或還原中時等待完成後重新整理；一般狀態則更新用量。頁面在背景時不查詢。
+    const waiting = pteroSync.status === 'installing' || pteroSync.status === 'restoring_backup';
+    if (waiting || (pteroSync.status === '' && pteroSync.usage)) {
+        setInterval(function () {
+            if (document.hidden || pteroSyncBusy) return;
+            $.post(pteroSync.stateUrl, function (data) {
+                if (data.status !== pteroSync.status) {
+                    location.reload();
+                } else if (!waiting && !pteroSyncBusy) {
+                    updateUsage(data.usage);
+                    if (data.state !== pteroSync.state) {
+                        pteroSync.state = data.state;
+                        disableButtons(data.state, true);
+                    }
+                }
+            });
+        }, 15000);
+    }
 
     $(document).on('click', '.copy-text', function () {
         const text = $(this).data('clipboard-text');

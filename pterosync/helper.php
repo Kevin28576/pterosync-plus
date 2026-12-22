@@ -10,6 +10,8 @@ class PteroSyncInstance
     public $disk_as_gb = false;
     public $memory_as_gb = false;
     public $show_server_information = false;
+    public $show_resource_usage = true;
+    public $api_timeout = 20;
     public $enable_client_area_password_changer = true;
     public $enable_whmcs_user_sync = false;
 
@@ -318,7 +320,8 @@ function getCurl_init(string $url, mixed $method): false|CurlHandle
     curl_setopt($curl, CURLOPT_USERAGENT, PteroSyncInstance::get()->panelCurlConfig['user'] . "-WHMCS");
     curl_setopt($curl, CURLOPT_FOLLOWLOCATION, 1);
     curl_setopt($curl, CURLOPT_POSTREDIR, CURL_REDIR_POST_301);
-    curl_setopt($curl, CURLOPT_TIMEOUT, 5);
+    curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($curl, CURLOPT_TIMEOUT, max(5, (int)PteroSyncInstance::get()->api_timeout));
     return $curl;
 }
 
@@ -420,10 +423,66 @@ function pteroSyncGetServer(array $params, $raw = false, $include = false)
     if ($serverResult['status_code'] === 200) {
         if ($raw) return $serverResult['attributes'];
         else return $serverResult['attributes']['id'];
-    } else if ($serverResult['status_code'] === 500) {
-        throw new Exception('無法讀取伺服器：面板發生錯誤，請查看面板紀錄。');
     }
-    return false;
+    if ($serverResult['status_code'] === 404) return false;
+
+    // 逾時或授權失敗不等於「伺服器不存在」，必須分開處理，避免重複開通或誤判已刪除。
+    throw new Exception('無法讀取伺服器，面板沒有正常回應，錯誤代碼：' . $serverResult['status_code'] . '。');
+}
+
+/**
+ * 面板上的伺服器狀態，空字串代表可正常使用。
+ * 可能的值：installing、install_failed、reinstall_failed、suspended、restoring_backup
+ */
+function pteroSyncServerStatus(array $serverData): string
+{
+    if (!empty($serverData['suspended'])) return 'suspended';
+    return (string)($serverData['status'] ?? '');
+}
+
+/**
+ * 面板帳號與 WHMCS 客戶的關係：linked（已綁定）、admin（面板管理員）、unlinked（未綁定）
+ */
+function pteroSyncAccountState(array $params, array $userAttributes): string
+{
+    if (($userAttributes['root_admin'] ?? true) !== false) return 'admin';
+    $clientId = (string)($params['clientsdetails']['client_id'] ?? $params['userid'] ?? '');
+    if ($clientId !== '' && (string)($userAttributes['external_id'] ?? '') === $clientId) return 'linked';
+    return 'unlinked';
+}
+
+/**
+ * 整理資源用量，上限為 0 代表不限制。
+ */
+function pteroSyncResourceUsage(array $serverData, array $serverState): array
+{
+    $used = $serverState['attributes']['resources'] ?? [];
+    $limits = $serverData['limits'] ?? [];
+    $mb = 1024 * 1024;
+    return [
+        'cpu' => ['used' => round((float)($used['cpu_absolute'] ?? 0), 1), 'limit' => (int)($limits['cpu'] ?? 0)],
+        'memory' => ['used' => (int)round(($used['memory_bytes'] ?? 0) / $mb), 'limit' => (int)($limits['memory'] ?? 0)],
+        'disk' => ['used' => (int)round(($used['disk_bytes'] ?? 0) / $mb), 'limit' => (int)($limits['disk'] ?? 0)],
+    ];
+}
+
+function pteroSyncCsrfToken(): string
+{
+    if (empty($_SESSION['pterosync_token']) || !is_string($_SESSION['pterosync_token'])) {
+        $_SESSION['pterosync_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['pterosync_token'];
+}
+
+/**
+ * 會改變伺服器的操作，只接受從客戶中心頁面送出的 POST 請求。
+ */
+function pteroSyncRequireCsrf(): void
+{
+    $sent = $_POST['pterosync_token'] ?? '';
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($sent) || !hash_equals(pteroSyncCsrfToken(), $sent)) {
+        pteroSyncreturnJsonMessage('INVALID_TOKEN', 403);
+    }
 }
 
 function pteroSyncGetServerVariables(array $params, $serverId)
@@ -868,11 +927,14 @@ function pteroSyncKillServer($params, $serverData, $serverState)
 
 function pteroSyncServerState($params, $serverData, $serverState)
 {
-    $serverId = $serverData['identifier'];
-
-    pteroSyncReturnJson([
-        'state' => $serverState
-    ], 200);
+    $data = [
+        'state' => $serverState,
+        'status' => pteroSyncServerStatus($serverData),
+    ];
+    if (PteroSyncInstance::get()->show_resource_usage) {
+        $data['usage'] = $params['resourceUsage'] ?? null;
+    }
+    pteroSyncReturnJson($data, 200);
 }
 
 function pteroSyncSaveServerVariables($params, $serverData, $serverState)
@@ -888,7 +950,16 @@ function pteroSyncSaveServerVariables($params, $serverData, $serverState)
 
     $serverId = $serverData['id'];
     $environment = $serverData['container']['environment'];
-    $data = array_merge($environment, $_POST);
+    // 只接受面板標記為「使用者可編輯」的變數，忽略其他送來的欄位。
+    $variables = pteroSyncGetServerVariables($params, $serverData['uuid']);
+    $data = $environment;
+    foreach ($variables ? $variables[0] : [] as $variable) {
+        $attr = $variable['attributes'];
+        $name = $attr['env_variable'];
+        if (!empty($attr['is_editable']) && isset($_POST[$name]) && is_string($_POST[$name])) {
+            $data[$name] = $_POST[$name];
+        }
+    }
 
     $result = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/startup', [
         'startup' => $serverData['container']['environment']['STARTUP'],

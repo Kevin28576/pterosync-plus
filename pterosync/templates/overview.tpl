@@ -1,19 +1,39 @@
 <div class="text-center">
-    <div id="server-installing">
+    {if $serverStatus == 'installing'}
+        <div class="alert alert-info" id="ptero-status">
+            <i class="fas fa-spinner fa-spin"></i> {$LANG.STATUS_INSTALLING}
+        </div>
+    {elseif $serverStatus == 'restoring_backup'}
+        <div class="alert alert-info" id="ptero-status">
+            <i class="fas fa-spinner fa-spin"></i> {$LANG.STATUS_RESTORING}
+        </div>
+    {elseif $serverStatus == 'suspended'}
+        <div class="alert alert-warning" id="ptero-status">{$LANG.STATUS_SUSPENDED}</div>
+    {elseif $serverStatus != ''}
+        <div class="alert alert-danger" id="ptero-status">{$LANG.STATUS_INSTALL_FAILED}</div>
+    {/if}
 
-    </div>
-    {*
-    Status types:
-    installing,
-    install_failed,
-    reinstall_failed,
-    suspended,
-    restoring_backup
-    *}
-    {if $serverData['status'] == ''}
+    {if $serverStatus != 'suspended'}
+        <div class="card mb-4 text-left" id="ptero-login">
+            <div class="card-body">
+                <h4 class="card-title">{$LANG.LOGIN_TITLE}</h4>
+                <p class="mb-2">{$LANG.LOGIN_URL}<a href="{$panelUrl}" target="_blank" rel="noopener">{$panelUrl}</a></p>
+                {if $panelUsername != ''}
+                    <p class="mb-2">{$LANG.LOGIN_USERNAME}<strong>{$panelUsername}</strong></p>
+                {/if}
+                {if $canChangePassword}
+                    <p class="mb-0">{$LANG.LOGIN_SET_PASSWORD}</p>
+                {elseif $accountState == 'unlinked'}
+                    <p class="mb-0">{$LANG.PANEL_ACCOUNT_NOT_LINKED}</p>
+                {/if}
+            </div>
+        </div>
+    {/if}
+
+    {if $serverStatus == ''}
         <div id="server-installed">
             <p class="margin-top-bottom">
-                <a href="{$serviceUrl}" target="_blank" class="btn btn-default">{$LANG.GOTO_PANEL}</a>
+                <a href="{$serviceUrl}" target="_blank" rel="noopener" class="btn btn-primary">{$LANG.GOTO_PANEL}</a>
             </p>
             <div class="row mt-2 justify-content-center" id="game-server-status">
             </div>
@@ -45,28 +65,55 @@
                             value="{$serverIp}" readonly>
                 </div>
             </div>
+            {if $showResourceUsage}
+            <div class="mb-5 text-left" id="ptero-usage">
+                <h4>{$LANG.USAGE_TITLE}</h4>
+                <div class="mt-3">
+                    <div class="d-flex justify-content-between">
+                        <span>{$LANG.USAGE_CPU}</span>
+                        <span id="usage-cpu-text">-</span>
+                    </div>
+                    <div class="progress">
+                        <div id="usage-cpu-bar" class="progress-bar" role="progressbar" style="width: 0"></div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <div class="d-flex justify-content-between">
+                        <span>{$LANG.USAGE_MEMORY}</span>
+                        <span id="usage-memory-text">-</span>
+                    </div>
+                    <div class="progress">
+                        <div id="usage-memory-bar" class="progress-bar" role="progressbar" style="width: 0"></div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <div class="d-flex justify-content-between">
+                        <span>{$LANG.USAGE_DISK}</span>
+                        <span id="usage-disk-text">-</span>
+                    </div>
+                    <div class="progress">
+                        <div id="usage-disk-bar" class="progress-bar" role="progressbar" style="width: 0"></div>
+                    </div>
+                </div>
+            </div>
+            {/if}
             <h2 class="mt-2">{$LANG.QUICK_ACTIONS_PANEL}</h2>
-            <button id="startButton"
-                    onclick="if (confirm('{$LANG.SERVER_START_PANEL_CONFIRM_MESSAGE}')) sendRequest('{$startUrl}','start')"
-                    {if $current_state === 'online'} disabled{/if}
-                    class="btn btn-success mt-2"><i
-                        class="fas fa-play"></i> {$LANG.SERVER_START_PANEL}</button>
-            <button id="rebootButton"
-                    onclick="if (confirm('{$LANG.SERVER_RESTART_PANEL_CONFIRM_MESSAGE}')) sendRequest('{$rebootUrl}', 'restart')"
-                    {if $current_state === 'offline'} disabled{/if}
-                    class="btn btn-warning mt-2"><i
-                        class="fas fa-sync"></i> {$LANG.SERVER_RESTART_PANEL}</button>
-            <button id="stopButton"
-                    onclick="if (confirm('{$LANG.SERVER_STOP_PANEL_CONFIRM_MESSAGE}')) sendRequest('{$stopUrl}','stop')"
-                    {if $current_state === 'offline'} disabled{/if}
-                    class="btn btn-danger mt-2"><i
-                        class="fas fa-stop"></i> {$LANG.SERVER_STOP_PANEL}</button>
-            <button id="killButton"
-                    style="display: none;"
-                    {if $current_state === 'stopping'} disabled{/if}
-                    onclick="if (confirm('{$LANG.SERVER_KILL_PANEL_CONFIRM_MESSAGE}')) sendRequest('{$killUrl}','kill')"
-                    class="btn btn-danger mt-2"><i
-                        class="fas fa-times"></i> {$LANG.SERVER_KILL_PANEL}</button>
+            <button type="button" id="startButton" class="btn btn-success mt-2 ptero-power"
+                    data-action="start" data-url="{$startUrl}" data-confirm="{$LANG.SERVER_START_PANEL_CONFIRM_MESSAGE}">
+                <i class="fas fa-play"></i> {$LANG.SERVER_START_PANEL}
+            </button>
+            <button type="button" id="rebootButton" class="btn btn-warning mt-2 ptero-power"
+                    data-action="restart" data-url="{$rebootUrl}" data-confirm="{$LANG.SERVER_RESTART_PANEL_CONFIRM_MESSAGE}">
+                <i class="fas fa-sync"></i> {$LANG.SERVER_RESTART_PANEL}
+            </button>
+            <button type="button" id="stopButton" class="btn btn-danger mt-2 ptero-power"
+                    data-action="stop" data-url="{$stopUrl}" data-confirm="{$LANG.SERVER_STOP_PANEL_CONFIRM_MESSAGE}">
+                <i class="fas fa-stop"></i> {$LANG.SERVER_STOP_PANEL}
+            </button>
+            <button type="button" id="killButton" class="btn btn-danger mt-2 ptero-power" style="display: none;"
+                    data-action="kill" data-url="{$killUrl}" data-confirm="{$LANG.SERVER_KILL_PANEL_CONFIRM_MESSAGE}">
+                <i class="fas fa-times"></i> {$LANG.SERVER_KILL_PANEL}
+            </button>
             <button type="button" class="btn btn-info mt-2" data-toggle="modal" data-target="#ftpDetails">
                 <i class="fas fa-file-upload"></i>
                 {$LANG.FTP_DETAILS}
@@ -98,6 +145,7 @@
                                        value="{$ftpDetails['host']}" readonly>
                             </div>
                             <!-- FTP Username -->
+                            {if $ftpDetails['username'] != ''}
                             <div class="mt-2">
                                 <label for="ftpUsername" class="form-label">
                                     {$LANG.SERVER_FTP_USERNAME}
@@ -109,6 +157,7 @@
                                        id="ftpUsername"
                                        value="{$ftpDetails['username']}" readonly>
                             </div>
+                            {/if}
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-danger" data-dismiss="modal">
@@ -123,8 +172,22 @@
     {/if}
 
     <script>
-        let currentState = "{$currentState}";
-        const serverStateUrl = "{$getStateUrl}"
+        const pteroSync = {
+            state: "{$currentState}",
+            status: "{$serverStatus}",
+            stateUrl: "{$getStateUrl}",
+            token: "{$pteroToken}",
+            usage: {if $showResourceUsage}{$resourceUsageJson nofilter}{else}null{/if},
+            lang: {
+                failed: "{$LANG.REQUEST_FAILED|escape:'javascript'}",
+                unlimited: "{$LANG.USAGE_UNLIMITED|escape:'javascript'}",
+                serverName: "{$LANG.QUERY_SERVER_NAME|escape:'javascript'}",
+                status: "{$LANG.QUERY_STATUS|escape:'javascript'}",
+                online: "{$LANG.QUERY_ONLINE|escape:'javascript'}",
+                offline: "{$LANG.QUERY_OFFLINE|escape:'javascript'}",
+                players: "{$LANG.QUERY_PLAYERS|escape:'javascript'}"
+            }
+        };
     </script>
     {if $gameQueryData['game'] !== false }
         <script>

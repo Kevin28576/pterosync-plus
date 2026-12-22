@@ -1,6 +1,6 @@
 <div class="text-center">
     <form method="post" action="{$saveSettingUrl}" id="saveSettings">
-        <input type="hidden" name="token" value="{$csrfToken}">
+        <input type="hidden" name="pterosync_token" value="{$pteroToken}">
 
         <div class="row">
             {foreach $editableVariables as $key => $variable}
@@ -31,7 +31,7 @@
                             <input type="checkbox" class="custom-control-input" id="{$variable.env_variable}"
                                    name="{$variable.env_variable}" value="1"
                                    {if $environment[$variable.env_variable] == '1'}checked{/if}>
-                            <label class="custom-control-label" for="{$variable.env_variable}">啟用</label>
+                            <label class="custom-control-label" for="{$variable.env_variable}">{$LANG.ENABLE}</label>
                         </div>
                     {elseif $variable.rule == 'number'}
                         <input type="number" name="{$variable.env_variable}" id="{$variable.env_variable}"

@@ -1,9 +1,11 @@
 {
   "game_panel": "pterodactyl",
+  "api_timeout": 20,
   "swap_as_gb": false,
   "disk_as_gb": true,
   "memory_as_gb": true,
   "show_server_information": false,
+  "show_resource_usage": true,
   "enable_client_area_password_changer": true,
   "enable_whmcs_user_sync": false,
   "use_alias_ip": false,

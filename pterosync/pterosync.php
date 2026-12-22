@@ -577,6 +577,13 @@ function pterosync_CreateAccount(array $params)
 
         $server = pteroSyncApplicationApi($params, 'servers?include=allocations', $serverData, 'POST');
 
+        // 等待逾時時，面板可能其實已經建立完成，先查一次再判斷成敗。
+        if ($server['status_code'] === 0) {
+            $created = pteroSyncApplicationApi($params, 'servers/external/' . pteroSyncExternalId($params) . '?include=allocations');
+            if ($created['status_code'] !== 200) throw new Exception('面板沒有在時限內回應，請先到面板確認伺服器是否已建立，再重新開通。');
+            $server = $created;
+            $server['status_code'] = 201;
+        }
         if ($server['status_code'] === 400) throw new Exception('找不到符合條件的節點，請檢查節點的剩餘資源。');
         if ($server['status_code'] !== 201) throw new Exception('無法建立伺服器，錯誤代碼：' . $server['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
 
@@ -756,9 +763,9 @@ function pterosync_ChangePassword(array $params)
         if ($userResult['status_code'] !== 200) throw new Exception('無法讀取面板帳號，錯誤代碼：' . $userResult['status_code']);
 
         // 只能修改已綁定給這位 WHMCS 客戶的面板帳號，且一律不可修改面板管理員。
-        if (($userResult['attributes']['root_admin'] ?? true) !== false) throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡修改密碼，請聯絡客服。');
-        $clientId = (string)($params['clientsdetails']['client_id'] ?? $params['userid'] ?? '');
-        if ($clientId === '' || (string)($userResult['attributes']['external_id'] ?? '') !== $clientId) {
+        $accountState = pteroSyncAccountState($params, $userResult['attributes']);
+        if ($accountState === 'admin') throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡修改密碼，請聯絡客服。');
+        if ($accountState !== 'linked') {
             throw new Exception($_LANG['PANEL_ACCOUNT_NOT_LINKED'] ?? '這個面板帳號尚未綁定到你的客戶帳號，請聯絡客服。');
         }
 
@@ -967,9 +974,47 @@ function pterosync_LoginLink(array $params)
     }
 }
 
+/**
+ * 後台服務頁的面板資訊
+ */
 function pterosync_AdminServicesTabFields($params)
 {
+    $e = fn($value) => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+    try {
+        $serverData = pteroSyncGetServer($params, true, 'user,allocations');
+        if (!$serverData) return ['面板伺服器' => '面板上沒有這個服務的伺服器'];
 
+        $hostname = pteroSyncGetHostname($params);
+        $user = $serverData['relationships']['user']['attributes'] ?? [];
+        $status = pteroSyncServerStatus($serverData);
+        $statusText = [
+            '' => '正常',
+            'installing' => '安裝中',
+            'install_failed' => '安裝失敗',
+            'reinstall_failed' => '重新安裝失敗',
+            'suspended' => '已停用',
+            'restoring_backup' => '正在還原備份',
+        ][$status] ?? $status;
+        $account = [
+            'linked' => '<span class="label label-success">已綁定</span> 客戶可以自行修改面板密碼',
+            'unlinked' => '<span class="label label-warning">未綁定</span> 確認是帳號本人後，請按「綁定面板帳號」',
+            'admin' => '<span class="label label-danger">面板管理員</span> 不可綁定，也不能從 WHMCS 修改密碼',
+        ][pteroSyncAccountState($params, $user)];
+
+        pteroSync_getServerIPAndPort($serverData['relationships']['allocations']['data'] ?? [], $serverData['allocation']);
+        $limits = $serverData['limits'];
+        $link = fn($path, $text) => '<a href="' . $e($hostname . $path) . '" target="_blank" rel="noopener">' . $e($text) . '</a>';
+
+        return [
+            '面板伺服器' => $link('/admin/servers/view/' . (int)$serverData['id'], $serverData['name'] ?? $serverData['identifier']) . '（' . $e($statusText) . '）',
+            '伺服器位址' => $e(PteroSyncInstance::get()->server_ip . ':' . PteroSyncInstance::get()->server_port),
+            '面板資源' => $e('CPU ' . $limits['cpu'] . '%，記憶體 ' . $limits['memory'] . ' MB，磁碟 ' . $limits['disk'] . ' MB（0 代表不限制）'),
+            '面板帳號' => $link('/admin/users/view/' . (int)($user['id'] ?? 0), ($user['username'] ?? '') . '（' . ($user['email'] ?? '') . '）'),
+            '帳號綁定' => $account,
+        ];
+    } catch (Throwable $err) {
+        return ['面板伺服器' => $e($err->getMessage())];
+    }
 }
 
 
@@ -1009,12 +1054,15 @@ function pterosync_ClientArea(array $params)
         if (!$serverData) {
             return [
                 'templatefile' => 'templates/error.tpl',
-                'vars' => []
+                'vars' => ['errorMessage' => $_LANG['SERVER_NOT_FOUND']]
             ];
         }
 
         $endpoint = 'servers/' . $serverData['identifier'] . '/resources';
+        // 安裝中或已停用時，面板不提供即時狀態，這裡一律視為離線。
         $serverState = pteroSyncClientApi($params, $endpoint);
+        $currentState = $serverState['attributes']['current_state'] ?? 'offline';
+        $params['resourceUsage'] = pteroSyncResourceUsage($serverData, $serverState);
         if (isset($_GET['modop']) && $_GET['modop'] == 'custom' && isset($_GET['a'])) {
 
 
@@ -1034,7 +1082,8 @@ function pterosync_ClientArea(array $params)
             };
 
             if ($action !== false) {
-                $action($params, $serverData, $serverState['attributes']['current_state']);
+                if ($action !== 'pteroSyncServerState') pteroSyncRequireCsrf();
+                $action($params, $serverData, $currentState);
                 exit(200);
             }
 
@@ -1051,31 +1100,21 @@ function pterosync_ClientArea(array $params)
             pteroSyncUpdateCustomField($params, $customFieldId, $serverData['uuid']);
         }
 
-        // 附加服務沒有自己的 domain 欄位，直接使用面板上的 IP 與連接埠，避免顯示成主服務的位址。
-        if (pteroSyncIsAddon($params)) {
-            $params['domain'] = PteroSyncInstance::get()->server_ip . ':' . PteroSyncInstance::get()->server_port;
-        }
-
         // Update server IP if empty
         if ($params['domain'] == '') {
             pteroSync_updateServerDomain($params);
         }
 
-        $serverIp = $params['domain'];
-        if ($address !== false) {
-            $parts = explode(':', $params['domain']);
-            $serverIp = $address;
-            if (isset($parts[1])) {
-                $serverIp = $address . ':' . $parts[1];
-            }
-        }
+        // 一律使用面板目前的位址，避免顯示舊資料，或讓附加服務顯示成主服務的位址。
+        $serverIp = (PteroSyncInstance::get()->server_alias_ip ?: PteroSyncInstance::get()->server_ip) . ':' . PteroSyncInstance::get()->server_port;
 
-        $actionUrl = "https://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]";
+        // 網址會放進 HTML 與 JavaScript，先移除可能跳脫字串的字元。
+        $actionUrl = preg_replace('/[\'"<>\\\\`\s]/', '', "https://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]");
         $vars = [
             'moduleDir' => __DIR__,
             'serviceId' => $params['serviceid'],
             'serverData' => $serverData,
-            'currentState' => $serverState['attributes']['current_state'],
+            'currentState' => $currentState,
             'serverIp' => $serverIp,
             'serverId' => $serverId,
             'isAdmin' => $isAdmin,
@@ -1086,7 +1125,17 @@ function pterosync_ClientArea(array $params)
 
         $userAttributes = $serverData['relationships']['user']['attributes'];
         $nodeAttributes = $serverData['relationships']['node']['attributes'];
+        $accountState = pteroSyncAccountState($params, $userAttributes);
         $overviewVars = [
+            'panelUrl' => $hostname,
+            'serverStatus' => pteroSyncServerStatus($serverData),
+            'accountState' => $accountState,
+            // 未確認本人前，不顯示既有面板帳號的使用者名稱。
+            'panelUsername' => $accountState === 'linked' ? $userAttributes['username'] : '',
+            'canChangePassword' => $accountState === 'linked' && PteroSyncInstance::get()->enable_client_area_password_changer === true,
+            'showResourceUsage' => (bool)PteroSyncInstance::get()->show_resource_usage,
+            'resourceUsageJson' => json_encode($params['resourceUsage']),
+            'pteroToken' => pteroSyncCsrfToken(),
             'serviceUrl' => $hostname . '/server/' . $serverData['identifier'],
             'getStateUrl' => $actionUrl . '&modop=custom&a=getState',
             'startUrl' => $actionUrl . '&modop=custom&a=startServer',
@@ -1094,7 +1143,7 @@ function pterosync_ClientArea(array $params)
             'stopUrl' => $actionUrl . '&modop=custom&a=stopServer',
             'killUrl' => $actionUrl . '&modop=custom&a=killServer',
             'ftpDetails' => [
-                'username' => $userAttributes['username'] . '.' . $serverData['identifier'],
+                'username' => $accountState === 'linked' ? $userAttributes['username'] . '.' . $serverData['identifier'] : '',
                 'host' => 'sftp://' . $nodeAttributes['fqdn'] . ':' . $nodeAttributes['daemon_sftp']
             ],
             'gameQueryData' => [
@@ -1166,7 +1215,13 @@ function pterosync_ClientArea(array $params)
             'vars' => $vars
         ];
     } catch (Exception $err) {
-        echo $err->getMessage();
-        die(400);
+        logModuleCall('PteroSync-WHMCS', '客戶頁面錯誤', ['serviceid' => $params['serviceid']], $err->getMessage());
+        if (isset($_GET['modop']) && $_GET['modop'] === 'custom') {
+            pteroSyncreturnJsonMessage('PANEL_UNAVAILABLE', 502);
+        }
+        return [
+            'templatefile' => 'templates/error.tpl',
+            'vars' => ['errorMessage' => $_LANG['PANEL_UNAVAILABLE']]
+        ];
     }
 }

@@ -1,3 +1,3 @@
-<p class="alert alert-warning">
-    {$LANG.SERVER_NOT_FOUND}
-</p>
+<div class="alert alert-warning">
+    {$errorMessage}
+</div>
