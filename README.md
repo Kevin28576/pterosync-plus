@@ -9,7 +9,7 @@ WHMCS 與 [Pterodactyl](https://pterodactyl.io/) 遊戲面板的串接模組。�
 ## 功能
 
 - 自動建立、停用、恢復、刪除伺服器，以及變更方案
-- 客戶可在客戶中心開機、重新啟動、關機，並查看 IP、SFTP 資訊與資源用量
+- 客戶可在客戶中心開機、重新啟動、關機，並查看資源用量；IP 與 SFTP 資訊可選擇是否公開
 - 顯示安裝中、還原中、已停用與安裝失敗等狀態，安裝完成後自動更新頁面
 - 顯示面板網址、登入帳號與 Email，並提供「設定面板密碼」按鈕
 - 既有面板帳號的客戶，可用 Email 驗證碼自行綁定
@@ -87,7 +87,9 @@ Application API 金鑰需要的權限：Users、Servers 為讀寫；Nodes、Allo
 | `memory_as_gb` | `true` | 商品的記憶體以 GB 計算，`false` 為 MB |
 | `disk_as_gb` | `true` | 商品的磁碟空間以 GB 計算，`false` 為 MB |
 | `swap_as_gb` | `false` | 商品的 Swap 以 GB 計算，`false` 為 MB |
-| `show_server_information` | `false` | 在客戶頁面顯示遊戲狀態與玩家人數，會向第三方服務 `api.gamecms.org` 查詢 |
+| `show_server_ip` | `false` | 對客戶公開伺服器 IP 與連接埠。關閉時也不會寫入 WHMCS 的服務網域欄位，避免出現在服務清單與帳單 |
+| `show_sftp` | `false` | 在客戶頁面顯示 SFTP 連線資訊 |
+| `show_server_information` | `false` | 需同時開啟 `show_server_ip`。在客戶頁面顯示遊戲狀態與玩家人數，會向第三方服務 `api.gamecms.org` 查詢 |
 | `show_resource_usage` | `true` | 在客戶頁面顯示 CPU、記憶體與磁碟用量，約每 15 秒更新 |
 | `enable_client_self_link` | `true` | 允許客戶以 Email 驗證碼綁定既有的面板帳號 |
 | `enable_client_area_password_changer` | `true` | 允許客戶在客戶中心修改面板密碼 |
@@ -137,7 +139,7 @@ Email 相同不代表是本人，所以既有的面板帳號需要綁定一次�
 ## 上線前測試清單
 
 - [ ] 新客戶下單後自動建立伺服器，CPU、記憶體、磁碟空間正確
-- [ ] 新客戶可以在客戶中心設定密碼，並登入面板與 SFTP
+- [ ] 新客戶可以在客戶中心設定密碼，並登入面板
 - [ ] 含有 `&`、`<`、`"` 等符號的密碼可以正常登入
 - [ ] 使用面板既有的 Email 下單時可以開通，綁定前不能修改密碼
 - [ ] 客戶收到驗證碼並完成綁定後可以修改密碼

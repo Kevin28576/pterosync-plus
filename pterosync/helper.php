@@ -10,6 +10,8 @@ class PteroSyncInstance
     public $disk_as_gb = false;
     public $memory_as_gb = false;
     public $show_server_information = false;
+    public $show_server_ip = false;
+    public $show_sftp = false;
     public $show_resource_usage = true;
     public $api_timeout = 20;
     public $enable_client_area_password_changer = true;
@@ -1164,6 +1166,7 @@ function pteroSyncGenerateServerStatusArray($server, $serverStatusType)
 
     pteroSync_getServerIPAndPort($serverAllocations, $server['allocation']);
     $address = PteroSyncInstance::get()->server_ip;
+    if (!PteroSyncInstance::get()->show_server_ip) return [false, '', false];
     if (!PteroSyncInstance::get()->show_server_information || $serverStatusType === "off") {
         return [false, $address, false];
     }
@@ -1202,6 +1205,16 @@ function pteroSyncGenerateServerStatusArray($server, $serverStatusType)
 function pteroSync_updateServerDomain($params)
 {
     if (pteroSyncIsAddon($params)) return;
+    // WHMCS 會在服務清單與帳單顯示 domain 欄位，不公開 IP 時不寫入，並清掉先前寫入的位址。
+    if (PteroSyncInstance::get()->show_server_ip !== true) {
+        if (preg_match('/^[^\s\/]+:\d+$/', (string)($params['domain'] ?? ''))) {
+            Capsule::table('tblhosting')
+                ->where('id', $params['serviceid'])
+                ->where('userid', $params['userid'])
+                ->update(['domain' => '']);
+        }
+        return;
+    }
     try {
         $serverIp = PteroSyncInstance::get()->server_ip;
         $serverPort = PteroSyncInstance::get()->server_port;

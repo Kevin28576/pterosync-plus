@@ -74,6 +74,7 @@
                             value="{$serverId}"
                             readonly>
                 </div>
+                {if $serverIp != ''}
                 <div class="col">
                     <label for="change-text-ip">
                         {$LANG.SERVER_IP}
@@ -86,6 +87,7 @@
                             data-clipboard-text="{$serverIp}"
                             value="{$serverIp}" readonly>
                 </div>
+                {/if}
             </div>
             {if $showResourceUsage}
             <div class="mb-5 text-left" id="ptero-usage">
@@ -136,6 +138,7 @@
                     data-action="kill" data-url="{$killUrl}" data-confirm="{$LANG.SERVER_KILL_PANEL_CONFIRM_MESSAGE}">
                 <i class="fas fa-times"></i> {$LANG.SERVER_KILL_PANEL}
             </button>
+            {if $ftpDetails['host'] != ''}
             <button type="button" class="btn btn-info mt-2" data-toggle="modal" data-target="#ftpDetails">
                 <i class="fas fa-file-upload"></i>
                 {$LANG.FTP_DETAILS}
@@ -189,7 +192,7 @@
                     </div>
                 </div>
             </div>
-
+            {/if}
         </div>
     {/if}
 

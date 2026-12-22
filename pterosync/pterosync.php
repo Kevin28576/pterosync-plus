@@ -1103,19 +1103,21 @@ function pterosync_ClientArea(array $params)
         }
 
         // Update server IP if empty
-        if ($params['domain'] == '') {
+        $showIp = PteroSyncInstance::get()->show_server_ip === true;
+        $showSftp = PteroSyncInstance::get()->show_sftp === true;
+        if ($params['domain'] == '' || !$showIp) {
             pteroSync_updateServerDomain($params);
         }
 
         // 一律使用面板目前的位址，避免顯示舊資料，或讓附加服務顯示成主服務的位址。
-        $serverIp = (PteroSyncInstance::get()->server_alias_ip ?: PteroSyncInstance::get()->server_ip) . ':' . PteroSyncInstance::get()->server_port;
+        // 不公開時連資料都不交給範本，網頁原始碼裡也不會出現。
+        $serverIp = $showIp ? (PteroSyncInstance::get()->server_alias_ip ?: PteroSyncInstance::get()->server_ip) . ':' . PteroSyncInstance::get()->server_port : '';
 
         // 網址會放進 HTML 與 JavaScript，先移除可能跳脫字串的字元。
         $actionUrl = preg_replace('/[\'"<>\\\\`\s]/', '', "https://$_SERVER[HTTP_HOST]$_SERVER[REQUEST_URI]");
         $vars = [
             'moduleDir' => __DIR__,
             'serviceId' => $params['serviceid'],
-            'serverData' => $serverData,
             'currentState' => $currentState,
             'serverIp' => $serverIp,
             'serverId' => $serverId,
@@ -1150,8 +1152,8 @@ function pterosync_ClientArea(array $params)
             'requestLinkUrl' => $actionUrl . '&modop=custom&a=requestLinkCode',
             'confirmLinkUrl' => $actionUrl . '&modop=custom&a=confirmLinkCode',
             'ftpDetails' => [
-                'username' => $accountState === 'linked' ? $userAttributes['username'] . '.' . $serverData['identifier'] : '',
-                'host' => 'sftp://' . $nodeAttributes['fqdn'] . ':' . $nodeAttributes['daemon_sftp']
+                'username' => $showSftp && $accountState === 'linked' ? $userAttributes['username'] . '.' . $serverData['identifier'] : '',
+                'host' => $showSftp ? 'sftp://' . $nodeAttributes['fqdn'] . ':' . $nodeAttributes['daemon_sftp'] : ''
             ],
             'gameQueryData' => [
                 'game' => $game,
