@@ -1,0 +1,10 @@
+# 模組執行時產生的紀錄
+pterosync/log/*
+!pterosync/log/.htaccess
+
+# 本機檔案
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.zip
