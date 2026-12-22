@@ -80,6 +80,7 @@ function disableButtons(state, isStable = false) {
 
     switch (state) {
         case "running":
+            $('#ptero-power-message').hide();
             startButton.prop('disabled', true);
             rebootButton.prop('disabled', !isStable);
             stopButton.prop('disabled', !isStable);
@@ -162,12 +163,14 @@ function sendRequest($button, url, type) {
                     stateSince = null;
                 }
                 // 啟動後持續離線，代表程式沒有啟動或已經結束，不必等到逾時。
+                // 面板的狀態有 20 秒快取，等待時間要更長，才不會誤判剛啟動的伺服器。
                 if ((type === 'start' || type === 'restart') && data.state === 'offline') {
                     if (!offlineSince) offlineSince = Date.now();
                 } else {
                     offlineSince = null;
                 }
-                const exited = offlineSince !== null && Date.now() - offlineSince > 12000;
+                // 重新啟動的過程本來就會短暫離線，因此改從離線時開始計算。
+                const exited = offlineSince !== null && Date.now() - (type === 'start' ? startedAt : offlineSince) > 25000;
                 // 超過兩分鐘仍未完成就停止等待，讓客戶可以重新操作，包含強制停止。
                 const timeout = Date.now() - startedAt > 120000;
                 if (stopped || running || exited || timeout) {
