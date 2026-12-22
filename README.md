@@ -9,7 +9,7 @@ WHMCS 與 [Pterodactyl](https://pterodactyl.io/) 遊戲面板的串接模組。�
 ## 功能
 
 - 自動建立、停用、恢復、刪除伺服器，以及變更方案
-- 客戶可在客戶中心開機、重新啟動、關機，並查看資源用量；IP 與 SFTP 資訊可選擇是否公開
+- 客戶可在客戶中心開機、重新啟動、關機，並查看資源用量；每個商品可分別設定是否顯示 IP 與 SFTP
 - 顯示安裝中、還原中、已停用與安裝失敗等狀態，安裝完成後自動更新頁面
 - 顯示面板網址、登入帳號與 Email，並提供「設定面板密碼」按鈕
 - 既有面板帳號的客戶，可用 Email 驗證碼自行綁定
@@ -72,6 +72,17 @@ WHMCS 與 [Pterodactyl](https://pterodactyl.io/) 遊戲面板的串接模組。�
 
 5. 編輯商品，在 **Module Settings** 選擇 Ptero Sync 與伺服器群組，填入資源與執行環境。
 
+6. 在同一頁的「**客戶可見的連線資訊**」選擇客戶看得到的內容：
+
+   | 選項 | 伺服器 IP | SFTP |
+   |---|---|---|
+   | 不顯示（預設） | 否 | 否 |
+   | 只顯示伺服器 IP | 是 | 否 |
+   | 只顯示 SFTP | 否 | 是 |
+   | 顯示伺服器 IP 與 SFTP | 是 | 是 |
+
+   不顯示 IP 時，也不會把位址寫進 WHMCS 的服務網域欄位，避免出現在服務清單與帳單。這個設定只影響客戶中心，面板上的 IP 與 SFTP 要另外在面板設定。
+
 Application API 金鑰需要的權限：Users、Servers 為讀寫；Nodes、Allocations、Locations、Nests、Eggs 為讀取。
 
 > API 金鑰等同面板的管理權限，請只填在 WHMCS 後台，不要寫進程式碼、截圖或 Issue。
@@ -87,9 +98,7 @@ Application API 金鑰需要的權限：Users、Servers 為讀寫；Nodes、Allo
 | `memory_as_gb` | `true` | 商品的記憶體以 GB 計算，`false` 為 MB |
 | `disk_as_gb` | `true` | 商品的磁碟空間以 GB 計算，`false` 為 MB |
 | `swap_as_gb` | `false` | 商品的 Swap 以 GB 計算，`false` 為 MB |
-| `show_server_ip` | `false` | 對客戶公開伺服器 IP 與連接埠。關閉時也不會寫入 WHMCS 的服務網域欄位，避免出現在服務清單與帳單 |
-| `show_sftp` | `false` | 在客戶頁面顯示 SFTP 連線資訊 |
-| `show_server_information` | `false` | 需同時開啟 `show_server_ip`。在客戶頁面顯示遊戲狀態與玩家人數，會向第三方服務 `api.gamecms.org` 查詢 |
+| `show_server_information` | `false` | 只對商品設定為顯示 IP 的服務有效。在客戶頁面顯示遊戲狀態與玩家人數，會向第三方服務 `api.gamecms.org` 查詢 |
 | `show_resource_usage` | `true` | 在客戶頁面顯示 CPU、記憶體與磁碟用量，約每 15 秒更新 |
 | `enable_client_self_link` | `true` | 允許客戶以 Email 驗證碼綁定既有的面板帳號 |
 | `enable_client_area_password_changer` | `true` | 允許客戶在客戶中心修改面板密碼 |

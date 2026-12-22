@@ -3,6 +3,8 @@ if (!defined("WHMCS")) {
     die("This file cannot be accessed directly");
 }
 
+use Illuminate\Database\Capsule\Manager as Capsule;
+
 include_once dirname(__FILE__) . '/helper.php';
 
 /**
@@ -23,7 +25,10 @@ add_hook('ClientAreaProductDetailsPreModuleTemplate', 1, function ($params) {
 });
 add_hook('ClientAreaProductDetails', 1, function ($params) {
     if ($params['modulename'] !== 'pterosync') return;
-    $params['dedicatedip'] = PteroSyncInstance::get()->show_server_ip === true ? $params['domain'] : '';
+    // 依商品設定決定是否帶出 IP，查不到商品時不顯示。
+    $service = Capsule::table('tblhosting')->where('id', (int)($params['id'] ?? 0))->first();
+    $product = $service ? Capsule::table('tblproducts')->where('id', $service->packageid)->first() : null;
+    $params['dedicatedip'] = pteroSyncShowsIp($product->configoption19 ?? '') ? $params['domain'] : '';
     $params['domain'] = '';
     return $params;
 });
@@ -82,7 +87,7 @@ add_hook('ClientAdd', 1, function ($vars) {
     $params = PteroSyncInstance::get()->getServer();
     $userResult = PteroSyncInstance::get()->getPterodactylUser($params, $arr);
     if ($userResult['status_code'] !== 200 && $userResult['status_code'] !== 201) {
-        throw new Exception('無法建立面板帳號，錯誤代碼：' . $userResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        throw new Exception('無法建立面板帳號，錯誤代碼：' . $userResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
     }
 });
 
@@ -112,7 +117,7 @@ add_hook('ClientEdit', 1, function ($client) {
         PteroSyncInstance::get()->updatePterodactylUserData($userResult, $params, $newData);
     }
     if ($userResult['status_code'] === 404) {
-        throw new Exception('無法更新面板帳號，錯誤代碼：' . $userResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        throw new Exception('無法更新面板帳號，錯誤代碼：' . $userResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
     }
 
 });

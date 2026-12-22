@@ -92,6 +92,9 @@ function pterosync_loadNests($params)
 function pterosyncAddHelpTooltip($message, $link)
 {
 
+    if ($link === '') {
+        return sprintf('<span data-toggle="tooltip" title="%s">說明</span>', htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));
+    }
     if ($link == "ports-ranges") {
         $link = 'https://github.com/wohahobg/pterosync/wiki/Ports-Ranges';
     } elseif ($link == "default-variables") {
@@ -125,7 +128,7 @@ function pterosync_ConfigKeys()
         "allocations",
         "ports_ranges",
         "default_variables",
-        "server_port_offset",
+        "connection_info",
         "feature_limits",
         "hide_server_status",
         "threads",
@@ -292,11 +295,18 @@ function pterosync_ConfigOptions()
             "Size" => 25,
             'SimpleMode' => true,
         ],
-        'server_port_offset' => [
-            'FriendlyName' => "連接埠位移",
-            "Description" => pterosyncAddHelpTooltip("原模組保留的欄位，目前程式沒有使用，請維持 0。", 'server-port-offset'),
-            "Type" => "text",
-            "default" => 0,
+        // 第 19 個欄位，原模組是沒有使用的 server_port_offset。順序不可變動。
+        'connection_info' => [
+            'FriendlyName' => "客戶可見的連線資訊",
+            "Description" => pterosyncAddHelpTooltip("客戶在服務頁看得到哪些連線資訊。只影響客戶中心的顯示，面板上的 IP 與 SFTP 要另外在面板設定。", ''),
+            "Type" => "dropdown",
+            "Default" => "none",
+            "Options" => [
+                'none' => '不顯示',
+                'ip' => '只顯示伺服器 IP',
+                'sftp' => '只顯示 SFTP',
+                'both' => '顯示伺服器 IP 與 SFTP',
+            ],
             "Size" => 25,
             'SimpleMode' => true,
         ],
@@ -360,7 +370,7 @@ function pteroSyncGetOption(array $params, $id, $default = NULL)
 {
     $options = pterosync_ConfigKeys();
 
-    $friendlyName = $options[$id];
+    $friendlyName = $options[$id] ?? '';
     if (isset($params['A'][$friendlyName]) && $params['configoptions'][$friendlyName] !== '') {
         return $params['configoptions'][$friendlyName];
     } else if (isset($params['configoptions'][$id]) && $params['configoptions'][$id] !== '') {
@@ -389,8 +399,8 @@ function pteroSyncGetOption(array $params, $id, $default = NULL)
 function pterosync_TestConnection(array $params)
 {
     $solutions = [
-        0 => "請查看模組紀錄（Module Log）中的詳細錯誤",
-        401 => "沒有收到授權資訊，請確認已填入 Application API 金鑰",
+        0 => "錯誤內容請看模組紀錄（Module Log）",
+        401 => "請確認已填入 Application API 金鑰",
         403 => "請確認「密碼」欄位填的是 Application API 金鑰，且權限足夠",
         404 => "找不到資源，請確認面板網址",
         422 => "資料驗證失敗",
@@ -403,10 +413,10 @@ function pterosync_TestConnection(array $params)
 
         if ($response['status_code'] !== 200) {
             $status_code = $response['status_code'];
-            $err = "連線失敗，狀態碼：" . $status_code . "。" . ($solutions[$status_code] ?? "沒有對應的處理建議") . "。";
+            $err = "連線失敗，狀態碼：" . $status_code . "。" . ($solutions[$status_code] ?? "請看模組紀錄（Module Log）") . "。";
         } else {
             if ($response['meta']['pagination']['count'] === 0) {
-                $err = "驗證成功，但面板上沒有可用的節點。";
+                $err = "API 金鑰正確，但面板上沒有節點。";
             }
         }
     } catch (Exception $e) {
@@ -453,18 +463,18 @@ function pterosync_CreateAccount(array $params)
 
         if ($userResult['status_code'] === 200 || $userResult['status_code'] === 201) {
             if (!isset($userResult['attributes']['id'])) {
-                throw new Exception("無法取得客戶的面板帳號，詳情請開啟模組紀錄。");
+                throw new Exception("無法取得客戶的面板帳號，原因請看模組紀錄（Module Log）。");
             }
             $userId = $userResult['attributes']['id'];
         } else {
-            throw new Exception('無法建立面板帳號，錯誤代碼：' . $userResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+            throw new Exception('無法建立面板帳號，錯誤代碼：' . $userResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
         }
 
         $nestId = pteroSyncGetOption($params, 'nest_id');
         $eggId = pteroSyncGetOption($params, 'egg_id');
 
         $eggData = pteroSyncApplicationApi($params, 'nests/' . $nestId . '/eggs/' . $eggId . '?include=variables');
-        if ($eggData['status_code'] !== 200) throw new Exception('無法讀取 Egg 資料，錯誤代碼：' . $eggData['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($eggData['status_code'] !== 200) throw new Exception('無法讀取 Egg 資料，錯誤代碼：' . $eggData['status_code'] . '。原因請看模組紀錄（Module Log）。');
 
         $environment = [];
         $default_variables = pteroSyncGetOption($params, 'default_variables');
@@ -580,12 +590,12 @@ function pterosync_CreateAccount(array $params)
         // 等待逾時時，面板可能其實已經建立完成，先查一次再判斷成敗。
         if ($server['status_code'] === 0) {
             $created = pteroSyncApplicationApi($params, 'servers/external/' . pteroSyncExternalId($params) . '?include=allocations');
-            if ($created['status_code'] !== 200) throw new Exception('面板沒有在時限內回應，請先到面板確認伺服器是否已建立，再重新開通。');
+            if ($created['status_code'] !== 200) throw new Exception('面板太久沒有回應。請先到面板看伺服器建好了沒，再重新開通。');
             $server = $created;
             $server['status_code'] = 201;
         }
         if ($server['status_code'] === 400) throw new Exception('找不到符合條件的節點，請檢查節點的剩餘資源。');
-        if ($server['status_code'] !== 201) throw new Exception('無法建立伺服器，錯誤代碼：' . $server['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($server['status_code'] !== 201) throw new Exception('無法建立伺服器，錯誤代碼：' . $server['status_code'] . '。原因請看模組紀錄（Module Log）。');
 
         $serverId = $server['attributes']['id'];
         $_SERVER_ID = $server['attributes']['uuid'];
@@ -673,7 +683,7 @@ function pterosync_CreateAccount(array $params)
             }
             $updateResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/build?include=allocations', $newServerArray, 'PATCH');
 
-            if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器資源，錯誤代碼：' . $updateResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+            if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器資源，錯誤代碼：' . $updateResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
 
 
             $allocation = $updateResult['attributes']['allocation'];
@@ -707,7 +717,7 @@ function pterosync_SuspendAccount(array $params)
         if (!$serverId) throw new Exception('無法停用：找不到伺服器。');
 
         $suspendResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/suspend', [], 'POST');
-        if ($suspendResult['status_code'] !== 204) throw new Exception('無法停用伺服器，錯誤代碼：' . $suspendResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($suspendResult['status_code'] !== 204) throw new Exception('無法停用伺服器，錯誤代碼：' . $suspendResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
     } catch (Exception $err) {
         return $err->getMessage();
     }
@@ -722,7 +732,7 @@ function pterosync_UnsuspendAccount(array $params)
         if (!$serverId) throw new Exception('無法恢復：找不到伺服器。');
 
         $suspendResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/unsuspend', [], 'POST');
-        if ($suspendResult['status_code'] !== 204) throw new Exception('無法恢復伺服器，錯誤代碼：' . $suspendResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($suspendResult['status_code'] !== 204) throw new Exception('無法恢復伺服器，錯誤代碼：' . $suspendResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
     } catch (Exception $err) {
         return $err->getMessage();
     }
@@ -737,7 +747,7 @@ function pterosync_TerminateAccount(array $params)
         if (!$serverId) throw new Exception('無法刪除：找不到伺服器。');
 
         $deleteResult = pteroSyncApplicationApi($params, 'servers/' . $serverId, [], 'DELETE');
-        if ($deleteResult['status_code'] !== 204) throw new Exception('無法刪除伺服器，錯誤代碼：' . $deleteResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($deleteResult['status_code'] !== 204) throw new Exception('無法刪除伺服器，錯誤代碼：' . $deleteResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
     } catch (Exception $err) {
         return $err->getMessage();
     }
@@ -751,9 +761,9 @@ function pterosync_ChangePassword(array $params)
 
     try {
         if (PteroSyncInstance::get()->enable_client_area_password_changer !== true) {
-            throw new Exception($_LANG['PANEL_PASSWORD_DISABLED'] ?? '目前沒有開放在這裡修改面板密碼。');
+            throw new Exception($_LANG['PANEL_PASSWORD_DISABLED'] ?? '目前不能在這裡改面板密碼。');
         }
-        if (strlen((string)$params['password']) < 8) throw new Exception($_LANG['PANEL_PASSWORD_TOO_SHORT'] ?? '密碼至少需要 8 個字元。');
+        if (strlen((string)$params['password']) < 8) throw new Exception($_LANG['PANEL_PASSWORD_TOO_SHORT'] ?? '密碼至少要 8 個字元。');
 
         $serverData = pteroSyncGetServer($params, true);
         if (!$serverData) throw new Exception($_LANG['SERVER_NOT_FOUND']);
@@ -764,9 +774,9 @@ function pterosync_ChangePassword(array $params)
 
         // 只能修改已綁定給這位 WHMCS 客戶的面板帳號，且一律不可修改面板管理員。
         $accountState = pteroSyncAccountState($params, $userResult['attributes']);
-        if ($accountState === 'admin') throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡修改密碼，請聯絡客服。');
+        if ($accountState === 'admin') throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡改密碼，請開服務單。');
         if ($accountState !== 'linked') {
-            throw new Exception($_LANG['PANEL_ACCOUNT_LINK_FIRST'] ?? '這個面板帳號尚未綁定，請先回到這個服務的總覽頁面完成綁定。');
+            throw new Exception($_LANG['PANEL_ACCOUNT_LINK_FIRST'] ?? '面板帳號還沒綁定。請回到服務頁，先完成 Email 驗證再改密碼。');
         }
 
         $updateResult = pteroSyncApplicationApi($params, 'users/' . $serverData['user'], [
@@ -830,7 +840,7 @@ function pterosync_ChangePackage(array $params)
         }
 
         $updateResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/build?include=allocations', $updateData, 'PATCH');
-        if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器資源，錯誤代碼：' . $updateResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器資源，錯誤代碼：' . $updateResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
         $allocation = $updateResult['attributes']['allocation'];
         $serverAllocations = $updateResult['attributes']['relationships']['allocations']['data'];
 
@@ -839,7 +849,7 @@ function pterosync_ChangePackage(array $params)
         $nestId = pteroSyncGetOption($params, 'nest_id');
         $eggId = pteroSyncGetOption($params, 'egg_id');
         $eggData = pteroSyncApplicationApi($params, 'nests/' . $nestId . '/eggs/' . $eggId . '?include=variables');
-        if ($eggData['status_code'] !== 200) throw new Exception('無法讀取 Egg 資料，錯誤代碼：' . $eggData['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($eggData['status_code'] !== 200) throw new Exception('無法讀取 Egg 資料，錯誤代碼：' . $eggData['status_code'] . '。原因請看模組紀錄（Module Log）。');
 
         $default_variables = pteroSyncGetOption($params, 'default_variables');
         $default_variables = json_decode($default_variables, true);
@@ -873,7 +883,7 @@ function pterosync_ChangePackage(array $params)
             'skip_scripts' => false,
         ];
         $updateResult = pteroSyncApplicationApi($params, 'servers/' . $serverId . '/startup', $updateData, 'PATCH');
-        if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器啟動設定，錯誤代碼：' . $updateResult['status_code'] . '。詳情請開啟模組紀錄（Module Log）。');
+        if ($updateResult['status_code'] !== 200) throw new Exception('無法更新伺服器啟動設定，錯誤代碼：' . $updateResult['status_code'] . '。原因請看模組紀錄（Module Log）。');
 
         if ($eggId !== $serverData['egg']) {
             //TODO Option to re install the egg
@@ -917,9 +927,9 @@ function pterosync_LinkPanelAccount(array $params)
 
         $userResult = pteroSyncApplicationApi($params, 'users/' . $serverData['user']);
         if ($userResult['status_code'] !== 200) throw new Exception('無法讀取面板帳號，錯誤代碼：' . $userResult['status_code']);
-        if (($userResult['attributes']['root_admin'] ?? true) !== false) throw new Exception('這是面板管理員帳號，不可綁定。');
+        if (($userResult['attributes']['root_admin'] ?? true) !== false) throw new Exception('這是面板管理員帳號，不能綁定。');
         if (strtolower($userResult['attributes']['email']) !== strtolower($params['clientsdetails']['email'])) {
-            throw new Exception('面板帳號與 WHMCS 客戶的 Email 不同，不可綁定。');
+            throw new Exception('面板帳號與 WHMCS 客戶的 Email 不同，不能綁定。');
         }
 
         PteroSyncInstance::get()->updatePterodactylUserData($userResult, $params, ['external_id' => $clientId]);
@@ -996,9 +1006,9 @@ function pterosync_AdminServicesTabFields($params)
             'restoring_backup' => '正在還原備份',
         ][$status] ?? $status;
         $account = [
-            'linked' => '<span class="label label-success">已綁定</span> 客戶可以自行修改面板密碼',
-            'unlinked' => '<span class="label label-warning">未綁定</span> 確認是帳號本人後，請按「綁定面板帳號」',
-            'admin' => '<span class="label label-danger">面板管理員</span> 不可綁定，也不能從 WHMCS 修改密碼',
+            'linked' => '<span class="label label-success">已綁定</span> 客戶可以自己改面板密碼',
+            'unlinked' => '<span class="label label-warning">未綁定</span> 客戶可在服務頁用 Email 驗證，或由你確認身分後按「綁定面板帳號」',
+            'admin' => '<span class="label label-danger">面板管理員</span> 不能綁定，也不能從 WHMCS 改密碼',
         ][pteroSyncAccountState($params, $user)];
 
         pteroSync_getServerIPAndPort($serverData['relationships']['allocations']['data'] ?? [], $serverData['allocation']);
@@ -1008,7 +1018,7 @@ function pterosync_AdminServicesTabFields($params)
         return [
             '面板伺服器' => $link('/admin/servers/view/' . (int)$serverData['id'], $serverData['name'] ?? $serverData['identifier']) . '（' . $e($statusText) . '）',
             '伺服器位址' => $e(PteroSyncInstance::get()->server_ip . ':' . PteroSyncInstance::get()->server_port),
-            '面板資源' => $e('CPU ' . $limits['cpu'] . '%，記憶體 ' . $limits['memory'] . ' MB，磁碟 ' . $limits['disk'] . ' MB（0 代表不限制）'),
+            '面板資源' => $e('CPU ' . $limits['cpu'] . '%，記憶體 ' . $limits['memory'] . ' MB，磁碟 ' . $limits['disk'] . ' MB（0 為無上限）'),
             '面板帳號' => $link('/admin/users/view/' . (int)($user['id'] ?? 0), ($user['username'] ?? '') . '（' . ($user['email'] ?? '') . '）'),
             '帳號綁定' => $account,
         ];
@@ -1093,7 +1103,9 @@ function pterosync_ClientArea(array $params)
         }
 
 
-        [$game, $address, $queryPort] = pteroSyncGenerateServerStatusArray($serverData, $serverStatusType);
+        $showIp = pteroSyncShowsIp($params['configoption19'] ?? '');
+        $showSftp = pteroSyncShowsSftp($params['configoption19'] ?? '');
+        [$game, $address, $queryPort] = pteroSyncGenerateServerStatusArray($serverData, $showIp ? $serverStatusType : 'off');
 
         // Update server UUID if empty
         if ($serverId == '') {
@@ -1103,8 +1115,6 @@ function pterosync_ClientArea(array $params)
         }
 
         // Update server IP if empty
-        $showIp = PteroSyncInstance::get()->show_server_ip === true;
-        $showSftp = PteroSyncInstance::get()->show_sftp === true;
         if ($params['domain'] == '' || !$showIp) {
             pteroSync_updateServerDomain($params);
         }

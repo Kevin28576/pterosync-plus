@@ -10,8 +10,6 @@ class PteroSyncInstance
     public $disk_as_gb = false;
     public $memory_as_gb = false;
     public $show_server_information = false;
-    public $show_server_ip = false;
-    public $show_sftp = false;
     public $show_resource_usage = true;
     public $api_timeout = 20;
     public $enable_client_area_password_changer = true;
@@ -1165,12 +1163,11 @@ function pteroSyncGenerateServerStatusArray($server, $serverStatusType)
     $serverAllocations = $server['relationships']['allocations']['data'];
 
     pteroSync_getServerIPAndPort($serverAllocations, $server['allocation']);
-    $address = PteroSyncInstance::get()->server_ip;
-    if (!PteroSyncInstance::get()->show_server_ip) return [false, '', false];
     if (!PteroSyncInstance::get()->show_server_information || $serverStatusType === "off") {
-        return [false, $address, false];
+        return [false, '', false];
     }
 
+    $address = PteroSyncInstance::get()->server_ip;
     if (PteroSyncInstance::get()->server_alias_ip !== false) {
         $address = PteroSyncInstance::get()->server_alias_ip;
     }
@@ -1202,11 +1199,24 @@ function pteroSyncGenerateServerStatusArray($server, $serverStatusType)
     return [$gameEngine, $address, $queryPort];
 }
 
+/**
+ * 商品設定「客戶可見的連線資訊」（configoption19）。沒有設定或不認得的值，一律視為不顯示。
+ */
+function pteroSyncShowsIp($setting): bool
+{
+    return in_array($setting, ['ip', 'both'], true);
+}
+
+function pteroSyncShowsSftp($setting): bool
+{
+    return in_array($setting, ['sftp', 'both'], true);
+}
+
 function pteroSync_updateServerDomain($params)
 {
     if (pteroSyncIsAddon($params)) return;
     // WHMCS 會在服務清單與帳單顯示 domain 欄位，不公開 IP 時不寫入，並清掉先前寫入的位址。
-    if (PteroSyncInstance::get()->show_server_ip !== true) {
+    if (!pteroSyncShowsIp($params['configoption19'] ?? '')) {
         if (preg_match('/^[^\s\/]+:\d+$/', (string)($params['domain'] ?? ''))) {
             Capsule::table('tblhosting')
                 ->where('id', $params['serviceid'])

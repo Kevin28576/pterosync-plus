@@ -5,8 +5,6 @@
   "disk_as_gb": true,
   "memory_as_gb": true,
   "show_server_information": false,
-  "show_server_ip": false,
-  "show_sftp": false,
   "show_resource_usage": true,
   "enable_client_area_password_changer": true,
   "enable_client_self_link": true,
