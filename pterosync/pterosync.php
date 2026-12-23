@@ -774,7 +774,7 @@ function pterosync_ChangePassword(array $params)
 
         // 只能修改已綁定給這位 WHMCS 客戶的面板帳號，且一律不可修改面板管理員。
         $accountState = pteroSyncAccountState($params, $userResult['attributes']);
-        if ($accountState === 'admin') throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡改密碼，請開服務單。');
+        if ($accountState === 'admin') throw new Exception($_LANG['PANEL_PASSWORD_NOT_ALLOWED'] ?? '這個帳號不能在這裡改密碼，請開客服單。');
         if ($accountState !== 'linked') {
             throw new Exception($_LANG['PANEL_ACCOUNT_LINK_FIRST'] ?? '面板帳號還沒綁定。請回到服務頁，先完成 Email 驗證再改密碼。');
         }
