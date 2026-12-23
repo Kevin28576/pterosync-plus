@@ -1,10 +1,19 @@
-# PteroSync 繁體中文版
+# PteroSync Plus
+
+[PteroSync](https://github.com/wohahobg/pterosync) 的功能增強與修正版。
 
 WHMCS 與 [Pterodactyl](https://pterodactyl.io/) 遊戲面板的串接模組。客戶下單後自動建立伺服器，並依帳單狀態停用、恢復或刪除。
 
-本專案改作自 [wohahobg/pterosync](https://github.com/wohahobg/pterosync)，將後台、客戶頁面與錯誤訊息翻譯成臺灣繁體中文，並調整了面板帳號與密碼的處理方式。這不是原作者發布的官方版本。
+本專案改作自 [wohahobg/pterosync](https://github.com/wohahobg/pterosync)，不是原作者發布的官方版本。主要改動：
 
-> **測試狀態：** 已在 PHP 8.4 搭配模擬的 WHMCS 與面板環境測試主要流程，尚未在正式的 WHMCS 與面板上驗證。上線前請先完成下方的[測試清單](#上線前測試清單)。
+- **新增功能：** 附加服務、Email 驗證碼綁定面板帳號、資源用量、伺服器狀態提示、後台伺服器資訊，以及每個商品可分別設定是否顯示 IP 與 SFTP
+- **修正問題：** 面板逾時或斷線時的重複開通與誤判、變更方案時覆蓋客戶設定、附加服務覆寫主服務資料
+- **加強安全：** 驗證開關機請求的來源、限制可修改的變數、檢查面板帳號的擁有者後才能改密碼
+- **介面語言：** 客戶頁面提供繁體中文與英文，後台為繁體中文
+
+完整內容請看[與原版的差異](#與原版的差異)和[更新紀錄](CHANGELOG.md)。
+
+> **測試狀態：** 已在正式的 WHMCS 與 Pterodactyl 面板上測試開通、設定面板密碼與登入面板，其他流程以 PHP 8.4 搭配模擬環境測試。上線前建議依照下方的[測試清單](#上線前測試清單)確認一次。
 
 ## 功能
 
@@ -141,7 +150,7 @@ Email 相同不代表是本人，所以既有的面板帳號需要綁定一次�
 
 客戶可以在主商品底下加購另一台伺服器。在 WHMCS 的 **Product Addons** 編輯加購項目，於 **Module Settings** 選擇 Ptero Sync，再填入該伺服器的資源與執行環境即可。
 
-- 面板上的 External ID：主服務為 `服務編號`，附加服務為 `服務編號.附加服務編號`，例如 `5286` 與 `5286.3`。編號格式與原專案相同。
+- 面板上的 External ID：主服務為 `服務編號`，附加服務為 `服務編號.附加服務編號`，例如 `1001` 與 `1001.3`。編號格式與原專案相同。
 - 停用、恢復、變更方案與刪除，只會動到各自的伺服器。
 - 主服務與附加服務使用同一個面板帳號，修改密碼會同時影響兩者。
 - 不需要開伺服器的加購項目，例如備份或客服，請勿選擇這個模組。
@@ -192,6 +201,6 @@ Email 相同不代表是本人，所以既有的面板帳號需要綁定一次�
 
 - 原始版權：Stepan Fedotov
 - PteroSync 作者：[Wohaho](https://github.com/wohahobg/pterosync)
-- 繁體中文版維護：[Kevin28576](https://github.com/Kevin28576)
+- PteroSync Plus 維護：[Kevin28576](https://github.com/Kevin28576)
 
 WHMCS 與 Pterodactyl 為各自擁有者的商標，本專案與其沒有隸屬關係。
